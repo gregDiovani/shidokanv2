@@ -55,6 +55,7 @@ export default function IdentitySection() {
                 src="/images/home/Shidokan.webp"
                 alt="Shidokan crest emblem"
                 fill
+                sizes="(min-width: 1024px) 320px, 50vw"
                 className="object-cover"
               />
               <div className="absolute inset-0 bg-[#0A0A0A]/20" />
@@ -64,6 +65,7 @@ export default function IdentitySection() {
                 src="/images/home/kormi.webp"
                 alt="KORMI logo"
                 fill
+                sizes="(min-width: 1024px) 320px, 50vw"
                 className="object-contain p-4"
               />
             </div>

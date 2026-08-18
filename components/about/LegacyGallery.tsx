@@ -55,6 +55,7 @@ export default function LegacyGallery({
                 src={img.src}
                 alt={lang === 'id' ? img.caption : img.captionEn}
                 fill
+                sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
                 className="object-contain transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/40 to-transparent" />

@@ -31,6 +31,7 @@ function BeltStripes({ count }: { count: number }) {
           src="/images/shidokan-belt-rotated-90-right.png"
           alt="Shido-kan woven label"
           fill
+          sizes="56px"
           className="object-contain"
         />
       </div>
@@ -57,6 +58,7 @@ export default function BlackBeltsPageBody() {
             src="/images/black-belt.webp"
             alt="Shidokan black belt"
             fill
+            sizes="100vw"
             priority
             className="object-cover opacity-25"
           />

@@ -46,6 +46,7 @@ export default async function NewsArticlePage({ params }: Props) {
             src={article.image}
             alt={article.title}
             fill
+            sizes="100vw"
             priority
             className="object-cover"
           />

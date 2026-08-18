@@ -68,6 +68,7 @@ export default function BushidoSection() {
           src="/images/bushido-warrior.webp"
           alt="Bushido warrior"
           fill
+          sizes="100vw"
           className="object-cover opacity-15"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A] via-[#0A0A0A]/90 to-[#0A0A0A]/70" />

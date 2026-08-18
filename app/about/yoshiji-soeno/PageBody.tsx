@@ -36,6 +36,7 @@ export default function SoenoPageBody() {
                 src="/images/soeno/soeno.webp"
                 alt="Yoshiji Soeno"
                 fill
+                sizes="(min-width: 1024px) 448px, 100vw"
                 priority
                 className="object-cover"
               />
@@ -105,6 +106,7 @@ export default function SoenoPageBody() {
                   src={img.src}
                   alt={lang === 'id' ? img.caption : img.captionEn}
                   fill
+                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
                   className="object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-110"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/90 via-[#0A0A0A]/10 to-transparent opacity-0 transition-opacity duration-300 [@media(hover:hover)]:group-hover:opacity-100" />

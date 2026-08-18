@@ -22,6 +22,7 @@ export default function AboutTeaser() {
               src="/images/black-belt.webp"
               alt="Black belt being tied"
               fill
+              sizes="(min-width: 1024px) 640px, 100vw"
               className="object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-tr from-[#0A0A0A]/40 to-transparent" />

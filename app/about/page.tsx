@@ -33,6 +33,7 @@ export default function AboutPage() {
               src="/images/about-dojo.webp"
               alt="Shidokan dojo"
               fill
+              sizes="100vw"
               priority
               className="object-cover opacity-20"
             />
@@ -75,6 +76,7 @@ export default function AboutPage() {
                 src="/images/shihan-portrait.webp"
                 alt="Shidokan sensei"
                 fill
+                sizes="(min-width: 1024px) 640px, 100vw"
                 className="object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/60 to-transparent" />

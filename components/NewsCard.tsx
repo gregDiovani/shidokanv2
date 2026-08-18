@@ -29,6 +29,7 @@ export default function NewsCard({ id, category, title, excerpt, date, image, in
           src={image}
           alt={title}
           fill
+          sizes="(min-width: 768px) 33vw, 100vw"
           className="object-cover transition-transform duration-700 [@media(hover:hover)]:group-hover:scale-105"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#111111] via-transparent to-transparent" />

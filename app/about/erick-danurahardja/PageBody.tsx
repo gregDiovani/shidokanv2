@@ -37,6 +37,7 @@ export default function ShihanPageBody() {
                 src="/images/erick/erick-profile.webp"
                 alt="Shihan Erick Danurahardja"
                 fill
+                sizes="(min-width: 1024px) 448px, 100vw"
                 priority
                 className="object-cover"
               />
@@ -57,6 +58,7 @@ export default function ShihanPageBody() {
                 src="/images/erick/erick-awards.webp"
                 alt={lang === 'id' ? 'Penghargaan Shihan Erick Danurahardja' : 'Awards received by Shihan Erick Danurahardja'}
                 fill
+                sizes="(min-width: 1024px) 448px, 100vw"
                 className="object-cover"
               />
             </div>
@@ -117,7 +119,7 @@ export default function ShihanPageBody() {
                 className="border border-white/10 bg-[#0A0A0A] p-6 text-center flex flex-col items-center"
               >
                 <div className="relative w-32 aspect-[2/3] overflow-hidden border border-white/10 mb-5">
-                  <Image src={t.image} alt={t.name} fill className="object-cover object-top" />
+                  <Image src={t.image} alt={t.name} fill sizes="128px" className="object-cover object-top" />
                 </div>
                 <p className="text-[#F2F2F2] font-sans text-sm leading-relaxed italic mb-4">
                   &ldquo;{t.quote}&rdquo;
