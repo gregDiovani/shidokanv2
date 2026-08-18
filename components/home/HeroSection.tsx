@@ -17,6 +17,7 @@ const slides = [
 
 export default function HeroSection() {
   const [slideIndex, setSlideIndex] = useState(0)
+  const [reachedSlides, setReachedSlides] = useState(() => new Set([0]))
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -25,30 +26,38 @@ export default function HeroSection() {
     return () => clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    setReachedSlides((prev) => (prev.has(slideIndex) ? prev : new Set(prev).add(slideIndex)))
+  }, [slideIndex])
+
   return (
     <section className="relative h-screen min-h-[600px] flex items-center justify-center overflow-hidden">
       {/* Background image carousel */}
       <div className="absolute inset-0 z-0">
-        {/* All slides stay mounted and preloaded so switching is a pure
-            opacity crossfade — no mid-animation fetch/decode flash. */}
-        {slides.map((slide, i) => (
-          <motion.div
-            key={slide}
-            initial={false}
-            animate={{ opacity: i === slideIndex ? 1 : 0 }}
-            transition={{ duration: 1 }}
-            className="absolute inset-0"
-          >
-            <Image
-              src={slide}
-              alt="Shidokan Karate dojo"
-              fill
-              priority={i === 0}
-              loading={i === 0 ? undefined : 'lazy'}
-              className="object-cover"
-            />
-          </motion.div>
-        ))}
+        {/* Slides only mount once the carousel reaches them, so the initial
+            page load fetches just the first image instead of all six. Once
+            loaded, a slide stays mounted so switching back is a pure
+            opacity crossfade. */}
+        {slides.map((slide, i) => {
+          if (!reachedSlides.has(i)) return null
+          return (
+            <motion.div
+              key={slide}
+              initial={false}
+              animate={{ opacity: i === slideIndex ? 1 : 0 }}
+              transition={{ duration: 1 }}
+              className="absolute inset-0"
+            >
+              <Image
+                src={slide}
+                alt="Shidokan Karate dojo"
+                fill
+                priority={i === 0}
+                className="object-cover"
+              />
+            </motion.div>
+          )
+        })}
         {/* Dark overlay */}
         <div className="absolute inset-0 bg-[#0A0A0A]/70" />
         {/* Bottom gradient fade */}
