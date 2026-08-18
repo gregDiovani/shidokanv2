@@ -32,7 +32,7 @@ const navLinks = [
     en: 'Shidokan Legacy',
     dropdown: [
       { href: '/about/yoshiji-soeno', label: 'Sosui' },
-      { href: '/about/kancho', label: 'Kancho' },
+      // { href: '/about/kancho', label: 'Kancho' },
       { href: '/about/erick-danurahardja', label: 'Shibucho' },
       { href: '/about/pride-of-shido', label: 'Pride of Shido' },
       { href: '/about/national-elite', label: 'National Elite Squad' },
