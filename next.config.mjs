@@ -5,7 +5,7 @@ const nextConfig = {
     ignoreBuildErrors: true,
   },
   images: {
-    unoptimized: true,
+    formats: ['image/webp'],
   },
   allowedDevOrigins: ['172.16.0.2'],
   async headers() {
