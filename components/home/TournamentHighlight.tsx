@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { motion } from 'framer-motion'
@@ -10,14 +11,14 @@ import { TOURNAMENT, tournamentPhase } from '@/lib/registration/event-info'
 export default function TournamentHighlight() {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
+  const [posterIndex, setPosterIndex] = useState(0)
   const phase = tournamentPhase()
   if (phase === 'over') return null
 
-  const status = {
-    'early-bird': tr('Pendaftaran dibuka s.d. 15 Januari 2027', 'Registration open until 15 January 2027'),
-    normal: tr('Pendaftaran dibuka s.d. 15 Januari 2027', 'Registration open until 15 January 2027'),
-    closed: tr('Pendaftaran sudah ditutup', 'Registration closed'),
-  }[phase]
+  const status = phase === 'closed'
+    ? tr('Pendaftaran sudah ditutup', 'Registration closed')
+    : tr('Pendaftaran dibuka s.d. 15 Januari 2027', 'Registration open until 15 January 2027')
+  const poster = TOURNAMENT.posters[posterIndex]
 
   return (
     <section className="relative overflow-hidden border-y border-crimson/30 bg-card px-4 py-20 sm:px-6 lg:px-8">
@@ -32,9 +33,47 @@ export default function TournamentHighlight() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.6 }}
-        className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 lg:grid-cols-5"
+        className="relative mx-auto grid max-w-7xl grid-cols-1 items-start gap-12 lg:grid-cols-12"
       >
-        <div className="lg:col-span-3">
+        {/* Poster */}
+        <div className="mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
+          <a
+            href={poster}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group relative block aspect-[3/4] overflow-hidden rounded-lg border border-crimson/30 shadow-2xl"
+            aria-label={tr('Buka poster ukuran penuh', 'Open full-size poster')}
+          >
+            <Image
+              key={poster}
+              src={poster}
+              alt={`Poster ${TOURNAMENT.name} ${TOURNAMENT.year}`}
+              fill
+              sizes="(min-width: 1024px) 40vw, (min-width: 448px) 448px, 100vw"
+              className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          </a>
+          {TOURNAMENT.posters.length > 1 && (
+            <div className="mt-3 flex justify-center gap-3">
+              {TOURNAMENT.posters.map((src, i) => (
+                <button
+                  key={src}
+                  onClick={() => setPosterIndex(i)}
+                  aria-label={tr(`Poster ${i + 1}`, `Poster ${i + 1}`)}
+                  aria-pressed={i === posterIndex}
+                  className={`relative aspect-[3/4] w-14 overflow-hidden rounded-sm border-2 transition ${
+                    i === posterIndex ? 'border-crimson' : 'border-transparent opacity-50 hover:opacity-100'
+                  }`}
+                >
+                  <Image src={src} alt="" fill sizes="56px" className="object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Informasi */}
+        <div className="lg:col-span-7">
           <div className="mb-5 flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 rounded-sm bg-crimson px-3 py-1 font-display text-xs font-semibold uppercase tracking-[0.2em] text-white">
               <Trophy size={14} /> {tr('Kejuaraan', 'Championship')}
@@ -42,7 +81,7 @@ export default function TournamentHighlight() {
             <span className="font-display text-xs font-semibold uppercase tracking-[0.2em] text-crimson">{status}</span>
           </div>
 
-          <h2 className="font-display text-5xl font-bold uppercase leading-[0.95] tracking-tight sm:text-6xl md:text-7xl">
+          <h2 className="font-display text-5xl font-bold uppercase leading-[0.95] tracking-tight sm:text-6xl">
             {TOURNAMENT.name}
             <br />
             <span className="text-crimson">{TOURNAMENT.year}</span>
@@ -63,7 +102,24 @@ export default function TournamentHighlight() {
             ))}
           </div>
 
-          <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+          <div className="mt-8 space-y-3">
+            {[
+              { icon: CalendarDays, label: tr('Pertandingan', 'Competition'), value: TOURNAMENT.eventDate[lang], sub: tr('Pukul 10.00 WIB', '10:00 WIB') },
+              { icon: MapPin, label: tr('Tempat', 'Venue'), value: TOURNAMENT.venue, sub: TOURNAMENT.venueAddress },
+              { icon: Scale, label: tr('Timbang & Technical Meeting', 'Weigh-in & Technical Meeting'), value: TOURNAMENT.weighIn[lang], sub: tr('Pelatih/manajer wajib hadir', 'Coach/manager attendance required') },
+            ].map(({ icon: Icon, label, value, sub }) => (
+              <div key={label} className="flex gap-4 rounded-lg border bg-background/60 p-5 backdrop-blur-sm">
+                <Icon size={20} className="mt-0.5 shrink-0 text-crimson" />
+                <div>
+                  <p className="font-display text-xs font-semibold uppercase tracking-[0.15em] text-muted-foreground">{label}</p>
+                  <p className="mt-1 font-display text-lg font-semibold uppercase tracking-wide">{value}</p>
+                  <p className="text-sm text-muted-foreground">{sub}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             {phase !== 'closed' && (
               <Link
                 href={TOURNAMENT.href}
@@ -79,23 +135,6 @@ export default function TournamentHighlight() {
               {tr('Kelas Pertandingan', 'Divisions')}
             </Link>
           </div>
-        </div>
-
-        <div className="space-y-3 lg:col-span-2">
-          {[
-            { icon: CalendarDays, label: tr('Pertandingan', 'Competition'), value: TOURNAMENT.eventDate[lang], sub: tr('Pukul 10.00 WIB', '10:00 WIB') },
-            { icon: MapPin, label: tr('Tempat', 'Venue'), value: TOURNAMENT.venue, sub: TOURNAMENT.venueAddress },
-            { icon: Scale, label: tr('Timbang & Technical Meeting', 'Weigh-in & Technical Meeting'), value: TOURNAMENT.weighIn[lang], sub: tr('Pelatih/manajer wajib hadir', 'Coach/manager attendance required') },
-          ].map(({ icon: Icon, label, value, sub }) => (
-            <div key={label} className="flex gap-4 rounded-lg border bg-background/60 p-5 backdrop-blur-sm">
-              <Icon size={20} className="mt-0.5 shrink-0 text-crimson" />
-              <div>
-                <p className="font-display text-xs font-semibold uppercase tracking-[0.15em] text-muted-foreground">{label}</p>
-                <p className="mt-1 font-display text-lg font-semibold uppercase tracking-wide">{value}</p>
-                <p className="text-sm text-muted-foreground">{sub}</p>
-              </div>
-            </div>
-          ))}
         </div>
       </motion.div>
     </section>

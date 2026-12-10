@@ -11,6 +11,8 @@ export const TOURNAMENT = {
   venueAddress: 'Jl. Ahmad Yani No. 260, Siwalankerto, Wonocolo, Surabaya',
   weighIn: { id: 'Sabtu, 23 Januari 2027', en: 'Saturday, 23 January 2027' },
   disciplines: ['Kumite', 'Kata', 'Kickboxing'],
+  // Poster resmi panitia (1200x1600, rasio 3:4).
+  posters: ['/images/samurai-dream-cup/poster-1.jpg', '/images/samurai-dream-cup/poster-2.jpg'],
   // Instant UTC sama dengan seed: batas eksklusif, 00.00 WIB hari berikutnya.
   earlyBirdEnd: '2026-12-31T17:00:00Z',
   registrationEnd: '2027-01-15T17:00:00Z',
