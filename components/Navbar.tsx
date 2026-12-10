@@ -26,6 +26,16 @@ function WhatsAppIcon({ size = 18 }: { size?: number }) {
   )
 }
 
+/** Titik berkedip penanda menu kejuaraan yang sedang buka pendaftaran. */
+function HighlightDot() {
+  return (
+    <span className="relative flex h-2 w-2" aria-hidden="true">
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-crimson opacity-75" />
+      <span className="relative inline-flex h-2 w-2 rounded-full bg-crimson" />
+    </span>
+  )
+}
+
 const navLinks = [
   {
     id: 'Shidokan Legacy',
@@ -43,7 +53,7 @@ const navLinks = [
   { href: '/black-belts', id: 'Kuro Obi', en: 'Kuro Obi' },
   { href: '/dojo', id: 'Dojo List', en: 'Dojo List' },
   { href: '/news', id: 'Berita Dojo', en: 'Dojo News' },
-  { href: '/pendaftaran', id: 'Pendaftaran', en: 'Registration' },
+  { href: '/pendaftaran', id: 'Pendaftaran', en: 'Registration', highlight: true },
   { href: '/#faq', id: 'FAQ', en: 'FAQ' },
   { href: '/contact', id: 'Kontak', en: 'Contact' },
 ] as const
@@ -148,11 +158,12 @@ export default function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`font-sans text-sm tracking-wider uppercase transition-colors duration-200 ${pathname === link.href
+                  className={`font-sans text-sm tracking-wider uppercase transition-colors duration-200 ${pathname === link.href || 'highlight' in link
                       ? 'text-[#DC2626]'
                       : 'text-[#888888] hover:text-[#F2F2F2]'
-                    }`}
+                    } ${'highlight' in link ? 'inline-flex items-center gap-1.5 font-semibold hover:text-[#F2F2F2]' : ''}`}
                 >
+                  {'highlight' in link && <HighlightDot />}
                   {lang === 'id' ? link.id : link.en}
                 </Link>
               )
@@ -238,11 +249,12 @@ export default function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`block py-3 px-2 font-display text-lg tracking-widest uppercase transition-colors ${pathname === link.href
+                  className={`block py-3 px-2 font-display text-lg tracking-widest uppercase transition-colors ${pathname === link.href || 'highlight' in link
                       ? 'text-[#DC2626]'
                       : 'text-[#888888] hover:text-[#F2F2F2]'
-                    }`}
+                    } ${'highlight' in link ? 'flex items-center gap-2' : ''}`}
                 >
+                  {'highlight' in link && <HighlightDot />}
                   {lang === 'id' ? link.id : link.en}
                 </Link>
               )

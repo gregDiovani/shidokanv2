@@ -67,6 +67,8 @@ Lalu jalankan `seed-dojos` dengan `--contacts=path/ke/file.csv`.
 
 ## Menjalankan di local
 
+> Panduan backend yang lebih lengkap (tanpa Docker, reset database, struktur folder, troubleshooting) ada di [backend/README.md](backend/README.md).
+
 ### 1. Yang perlu ada di laptop
 
 - Node.js 20 atau lebih baru, dan pnpm (`corepack enable`)

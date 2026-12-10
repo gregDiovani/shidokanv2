@@ -1,6 +1,7 @@
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
 import HeroSection from '@/components/home/HeroSection'
+import TournamentHighlight from '@/components/home/TournamentHighlight'
 import WhatIsShidokan from '@/components/home/WhatIsShidokan'
 import IdentitySection from '@/components/home/IdentitySection'
 import TriathlonSection from '@/components/home/TriathlonSection'
@@ -25,6 +26,7 @@ export default async function Home() {
       <Navbar />
       <main>
         <HeroSection />
+        <TournamentHighlight />
         {/* <WhatIsShidokan /> */}
         <IdentitySection />
         <TriathlonSection />
