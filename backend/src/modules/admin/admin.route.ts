@@ -1,0 +1,351 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import type { AppDeps } from "../../types";
+import { withTransaction } from "../../config/db";
+import { AppError, badRequest, conflict, forbidden, notFound } from "../../lib/errors";
+import { ADMIN_ROLE } from "../../lib/domain";
+import { authenticate } from "../auth/auth.guard";
+import { sendReceipt } from "../dojo/payment.service";
+import { loadRoster } from "../dojo/roster.repository";
+import { buildEventReport } from "./report";
+
+const uuid = { type: "string", format: "uuid" } as const;
+const idParam = { type: "object", required: ["id"], properties: { id: uuid } } as const;
+const ts = { type: "string", format: "date-time" } as const;
+
+// Spec: randomBytes(12).toString('hex'); disimpan plaintext (tradeoff yang disepakati), tidak pernah di-log.
+const newAccessCode = () => randomBytes(12).toString("hex");
+
+export default async function adminRoutes(app: FastifyInstance, opts: { deps: AppDeps }) {
+  const { deps } = opts;
+  app.addHook("preHandler", authenticate(deps, "ADMIN"));
+  // Dijalankan setelah hook di atas, jadi req.auth sudah tervalidasi.
+  const superadmin = async (req: any) => {
+    if (req.auth?.role !== "ADMIN" || req.auth.admin_role < ADMIN_ROLE.SUPERADMIN) throw forbidden();
+  };
+
+  /** Master harga & deadline dikunci begitu pendaftaran dibuka. */
+  async function assertBeforeOpening(client: any, eventId: string) {
+    const { rows } = await client.query(`SELECT registration_start FROM events WHERE id = $1 FOR UPDATE`, [eventId]);
+    if (!rows[0]) throw notFound("Event tidak ditemukan");
+    const now = await deps.clock.now(client);
+    if (now.getTime() >= new Date(rows[0].registration_start).getTime()) {
+      throw new AppError(409, "MASTER_LOCKED", "Master harga/deadline terkunci setelah pendaftaran dibuka");
+    }
+  }
+
+  app.get("/events/:id/dojos", {
+    schema: {
+      params: idParam,
+      querystring: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          dojo_id: uuid, category_id: uuid, class_id: uuid,
+          has_receipts: { type: "string", enum: ["true", "false"] },
+        },
+      },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const q = req.query as { dojo_id?: string; category_id?: string; class_id?: string; has_receipts?: string };
+    const { rows } = await deps.pool.query(
+      `SELECT dr.id AS dojo_registration_id, d.id AS dojo_id, d.dojo_code, d.name, d.city, d.coach_name, d.phone,
+              dr.access_enabled, dr.declarations_accepted_at,
+              (SELECT count(*) FROM athletes a WHERE a.dojo_registration_id = dr.id)::int AS athletes,
+              (SELECT count(*) FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id
+                WHERE a.dojo_registration_id = dr.id)::int AS disciplines,
+              (SELECT coalesce(sum(p.price),0) FROM athletes a JOIN event_pricing_packages p ON p.id = a.pricing_package_id
+                WHERE a.dojo_registration_id = dr.id)::bigint AS registration_fee,
+              (SELECT count(*) FROM payments pm WHERE pm.dojo_registration_id = dr.id)::int AS receipts
+         FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
+        WHERE dr.event_id = $1
+          AND ($2::uuid IS NULL OR d.id = $2)
+          AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id
+                WHERE a.dojo_registration_id = dr.id AND ac.event_category_id = $3))
+          AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id
+                WHERE a.dojo_registration_id = dr.id AND ac.event_class_id = $4))
+          AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM payments pm WHERE pm.dojo_registration_id = dr.id) = $5)
+        ORDER BY d.name`,
+      [id, q.dojo_id ?? null, q.category_id ?? null, q.class_id ?? null,
+        q.has_receipts === undefined ? null : q.has_receipts === "true"],
+    );
+    return { dojos: rows };
+  });
+
+  app.get("/dojo-registrations/:id", { schema: { params: idParam } }, async (req) => {
+    const { id } = req.params as { id: string };
+    const roster = await loadRoster(deps.pool, id, await deps.clock.now());
+    if (!roster) throw notFound();
+    return roster;
+  });
+
+  app.get("/payments/:id/content", { schema: { params: idParam } }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { rows } = await deps.pool.query(`SELECT file_name, mime_type, file_data FROM payments WHERE id = $1`, [id]);
+    if (!rows[0]) throw notFound();
+    return sendReceipt(reply, rows[0]);
+  });
+
+  // Koreksi manual paket setelah panitia cek tanggal transfer; tidak terikat deadline coach.
+  app.patch("/athletes/:id/pricing", {
+    schema: {
+      params: idParam,
+      body: {
+        type: "object", required: ["pricing_package_id", "version"], additionalProperties: false,
+        properties: { pricing_package_id: uuid, version: { type: "integer", minimum: 1 } },
+      },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const body = req.body as { pricing_package_id: string; version: number };
+    return withTransaction(deps.pool, async (client) => {
+      const a = await client.query(
+        `SELECT a.id, a.event_id, a.dojo_registration_id, a.version,
+                (SELECT count(*) FROM athlete_categories ac WHERE ac.athlete_id = a.id)::int AS category_count
+           FROM athletes a WHERE a.id = $1`,
+        [id],
+      );
+      const athlete = a.rows[0];
+      if (!athlete) throw notFound("Atlet tidak ditemukan");
+      await client.query(`SELECT id FROM events WHERE id = $1 FOR SHARE`, [athlete.event_id]);
+      await client.query(`SELECT id FROM dojo_registrations WHERE id = $1 FOR UPDATE`, [athlete.dojo_registration_id]);
+      const locked = await client.query(`SELECT version FROM athletes WHERE id = $1 FOR UPDATE`, [id]);
+      if (locked.rows[0].version !== body.version) throw conflict("STALE_VERSION", "Data atlet sudah berubah");
+      const p = await client.query(
+        `SELECT id, category_count FROM event_pricing_packages WHERE id = $1 AND event_id = $2`,
+        [body.pricing_package_id, athlete.event_id],
+      );
+      if (!p.rows[0]) throw badRequest("INVALID_PACKAGE", "Paket bukan milik event ini");
+      if (p.rows[0].category_count !== athlete.category_count) {
+        throw badRequest("PACKAGE_COUNT_MISMATCH", "Jumlah kategori paket harus sama dengan disiplin atlet");
+      }
+      const { rows } = await client.query(
+        `UPDATE athletes SET pricing_package_id = $2, version = version + 1 WHERE id = $1
+         RETURNING id, pricing_package_id, version, updated_at`,
+        [id, body.pricing_package_id],
+      );
+      return rows[0];
+    });
+  });
+
+  // Penyesuaian kelas setelah timbang resmi; disiplin & paket tidak berubah.
+  app.patch("/athlete-categories/:id/class", {
+    schema: {
+      params: idParam,
+      body: {
+        type: "object", required: ["event_class_id", "athlete_version"], additionalProperties: false,
+        properties: { event_class_id: uuid, athlete_version: { type: "integer", minimum: 1 } },
+      },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const body = req.body as { event_class_id: string; athlete_version: number };
+    return withTransaction(deps.pool, async (client) => {
+      const r = await client.query(
+        `SELECT ac.athlete_id, ac.event_category_id, a.event_id, a.dojo_registration_id
+           FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id WHERE ac.id = $1`,
+        [id],
+      );
+      const row = r.rows[0];
+      if (!row) throw notFound();
+      await client.query(`SELECT id FROM events WHERE id = $1 FOR SHARE`, [row.event_id]);
+      await client.query(`SELECT id FROM dojo_registrations WHERE id = $1 FOR UPDATE`, [row.dojo_registration_id]);
+      const locked = await client.query(`SELECT version FROM athletes WHERE id = $1 FOR UPDATE`, [row.athlete_id]);
+      if (locked.rows[0].version !== body.athlete_version) throw conflict("STALE_VERSION", "Data atlet sudah berubah");
+      const k = await client.query(
+        `SELECT id FROM event_classes WHERE id = $1 AND event_category_id = $2 AND is_active`,
+        [body.event_class_id, row.event_category_id],
+      );
+      if (!k.rows[0]) throw badRequest("INVALID_CLASS", "Kelas harus dari disiplin yang sama");
+      await client.query(`UPDATE athlete_categories SET event_class_id = $2 WHERE id = $1`, [id, body.event_class_id]);
+      const { rows } = await client.query(
+        `UPDATE athletes SET version = version + 1 WHERE id = $1 RETURNING id, version`,
+        [row.athlete_id],
+      );
+      return { athlete_category_id: id, event_class_id: body.event_class_id, athlete: rows[0] };
+    });
+  });
+
+  app.get("/events/:id/report.xlsx", { schema: { params: idParam } }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const ev = await deps.pool.query(`SELECT slug FROM events WHERE id = $1`, [id]);
+    if (!ev.rows[0]) throw notFound();
+    const buf = await buildEventReport(deps.pool, id);
+    return reply
+      .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .header("Content-Disposition", `attachment; filename="${ev.rows[0].slug}-pendaftaran.xlsx"`)
+      .send(buf);
+  });
+
+  // ===== Master data (superadmin) =====
+
+  app.post("/dojos", {
+    preHandler: superadmin,
+    schema: {
+      body: {
+        type: "object", required: ["dojo_code", "name", "city", "coach_name", "phone"], additionalProperties: false,
+        properties: {
+          dojo_code: { type: "string", minLength: 1, maxLength: 30 },
+          name: { type: "string", minLength: 1, maxLength: 150 },
+          city: { type: "string", minLength: 1, maxLength: 100 },
+          coach_name: { type: "string", minLength: 1, maxLength: 150 },
+          phone: { type: "string", minLength: 1, maxLength: 30 },
+        },
+      },
+    },
+  }, async (req, reply) => {
+    const b = req.body as any;
+    const { rows } = await deps.pool.query(
+      `INSERT INTO dojos (id, dojo_code, name, city, coach_name, phone) VALUES ($1,$2,$3,$4,$5,$6)
+       RETURNING id, dojo_code, name, city, coach_name, phone, is_active`,
+      [randomUUID(), b.dojo_code, b.name, b.city, b.coach_name, b.phone],
+    );
+    return reply.code(201).send(rows[0]);
+  });
+
+  // Kode akses hanya dikembalikan sekali di respons ini (dan saat reset).
+  app.post("/events/:id/dojo-registrations", {
+    preHandler: superadmin,
+    schema: {
+      params: idParam,
+      body: { type: "object", required: ["dojo_id"], additionalProperties: false, properties: { dojo_id: uuid } },
+    },
+  }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { dojo_id } = req.body as { dojo_id: string };
+    const code = newAccessCode();
+    const { rows } = await deps.pool.query(
+      `INSERT INTO dojo_registrations (id, event_id, dojo_id, access_code) VALUES ($1,$2,$3,$4)
+       RETURNING id, event_id, dojo_id, access_enabled`,
+      [randomUUID(), id, dojo_id, code],
+    );
+    return reply.code(201).send({ ...rows[0], access_code: code });
+  });
+
+  // Reset darurat: kode baru + credential_version naik -> semua sesi lama gugur.
+  app.post("/dojo-registrations/:id/reset-code", { preHandler: superadmin, schema: { params: idParam } }, async (req) => {
+    const { id } = req.params as { id: string };
+    const code = newAccessCode();
+    const { rows } = await deps.pool.query(
+      `UPDATE dojo_registrations SET access_code = $2, credential_version = credential_version + 1
+        WHERE id = $1 RETURNING id, credential_version`,
+      [id, code],
+    );
+    if (!rows[0]) throw notFound();
+    return { ...rows[0], access_code: code };
+  });
+
+  app.patch("/dojo-registrations/:id/access", {
+    preHandler: superadmin,
+    schema: {
+      params: idParam,
+      body: { type: "object", required: ["access_enabled"], additionalProperties: false, properties: { access_enabled: { type: "boolean" } } },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const { access_enabled } = req.body as { access_enabled: boolean };
+    const { rows } = await deps.pool.query(
+      `UPDATE dojo_registrations SET access_enabled = $2, credential_version = credential_version + 1
+        WHERE id = $1 RETURNING id, access_enabled, credential_version`,
+      [id, access_enabled],
+    );
+    if (!rows[0]) throw notFound();
+    return rows[0];
+  });
+
+  app.patch("/pricing-packages/:id", {
+    preHandler: superadmin,
+    schema: {
+      params: idParam,
+      body: {
+        type: "object", additionalProperties: false, minProperties: 1,
+        properties: { price: { type: "integer", minimum: 0 }, includes_tshirt: { type: "boolean" } },
+      },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const b = req.body as { price?: number; includes_tshirt?: boolean };
+    return withTransaction(deps.pool, async (client) => {
+      const p = await client.query(`SELECT event_id FROM event_pricing_packages WHERE id = $1`, [id]);
+      if (!p.rows[0]) throw notFound();
+      await assertBeforeOpening(client, p.rows[0].event_id);
+      const { rows } = await client.query(
+        `UPDATE event_pricing_packages SET price = coalesce($2, price), includes_tshirt = coalesce($3, includes_tshirt)
+          WHERE id = $1 RETURNING id, pricing_type, category_count, price, includes_tshirt`,
+        [id, b.price ?? null, b.includes_tshirt ?? null],
+      );
+      return rows[0];
+    });
+  });
+
+  app.patch("/events/:id", {
+    preHandler: superadmin,
+    schema: {
+      params: idParam,
+      body: {
+        type: "object", additionalProperties: false, minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 150 },
+          payment_instructions: { type: "string", minLength: 1, maxLength: 5000 },
+          is_active: { type: "boolean" },
+          registration_start: ts, registration_end: ts, early_bird_end: ts,
+        },
+      },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const b = req.body as Record<string, any>;
+    return withTransaction(deps.pool, async (client) => {
+      const touchesDeadlines = ["registration_start", "registration_end", "early_bird_end"].some((k) => k in b);
+      if (touchesDeadlines) await assertBeforeOpening(client, id);
+      const { rows } = await client.query(
+        `UPDATE events SET name = coalesce($2, name), payment_instructions = coalesce($3, payment_instructions),
+                is_active = coalesce($4, is_active), registration_start = coalesce($5, registration_start),
+                registration_end = coalesce($6, registration_end), early_bird_end = coalesce($7, early_bird_end)
+          WHERE id = $1
+          RETURNING id, name, slug, registration_start, registration_end, early_bird_end, payment_instructions, is_active`,
+        [id, b.name ?? null, b.payment_instructions ?? null, b.is_active ?? null,
+          b.registration_start ?? null, b.registration_end ?? null, b.early_bird_end ?? null],
+      );
+      if (!rows[0]) throw notFound();
+      return rows[0];
+    });
+  });
+
+  app.patch("/event-classes/:id", {
+    preHandler: superadmin,
+    schema: {
+      params: idParam,
+      body: {
+        type: "object", additionalProperties: false, minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          min_weight: { type: ["number", "null"], exclusiveMinimum: 0 },
+          max_weight: { type: ["number", "null"], exclusiveMinimum: 0 },
+          is_active: { type: "boolean" },
+        },
+      },
+    },
+  }, async (req) => {
+    const { id } = req.params as { id: string };
+    const b = req.body as Record<string, any>;
+    return withTransaction(deps.pool, async (client) => {
+      const k = await client.query(
+        `SELECT c.event_id FROM event_classes k JOIN event_categories c ON c.id = k.event_category_id WHERE k.id = $1`,
+        [id],
+      );
+      if (!k.rows[0]) throw notFound();
+      await assertBeforeOpening(client, k.rows[0].event_id);
+      const { rows } = await client.query(
+        `UPDATE event_classes SET name = coalesce($2, name),
+                min_weight = CASE WHEN $3::boolean THEN $4::numeric ELSE min_weight END,
+                max_weight = CASE WHEN $5::boolean THEN $6::numeric ELSE max_weight END,
+                is_active = coalesce($7, is_active)
+          WHERE id = $1 RETURNING id, code, name, min_weight, max_weight, is_active`,
+        [id, b.name ?? null, "min_weight" in b, b.min_weight ?? null, "max_weight" in b, b.max_weight ?? null, b.is_active ?? null],
+      );
+      return rows[0];
+    });
+  });
+}

@@ -1,0 +1,102 @@
+import type { EventClass, Gender, Period, PricingPackage, PricingType } from './api'
+import type { Lang } from '@/lib/i18n'
+
+export const PRICING_TYPE = { EARLY_BIRD: 1, NORMAL: 2 } as const
+export const TSHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'] as const
+export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024
+export const RECEIPT_ACCEPT = 'application/pdf,image/jpeg,image/png'
+
+const locale = (lang: Lang) => (lang === 'id' ? 'id-ID' : 'en-GB')
+
+export function rupiah(value: number): string {
+  return `Rp${value.toLocaleString('id-ID')}`
+}
+
+/** Tanggal saja (YYYY-MM-DD dari kolom DATE): diformat di UTC supaya tidak bergeser sehari. */
+export function formatDate(value: string, lang: Lang): string {
+  const d = new Date(value.length === 10 ? `${value}T00:00:00Z` : value)
+  return d.toLocaleDateString(locale(lang), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+/** Deadline (TIMESTAMPTZ) ditampilkan dalam WIB, zona waktu panitia. */
+export function formatDeadline(value: string, lang: Lang): string {
+  const d = new Date(value)
+  const text = d.toLocaleString(locale(lang), {
+    day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta',
+  })
+  return `${text} WIB`
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** Sama dengan ageOn() di backend: usia penuh pada tanggal acuan, dihitung dari string agar bebas zona waktu. */
+export function ageOn(birthDate: string, referenceDate: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return null
+  const [by, bm, bd] = birthDate.split('-').map(Number)
+  const [ry, rm, rd] = referenceDate.split('-').map(Number)
+  let age = ry - by
+  if (rm < bm || (rm === bm && rd < bd)) age -= 1
+  return age
+}
+
+/** Cerminan isClassEligible() backend: hanya usia + gender. Backend tetap validasi ulang. */
+export function isClassEligible(cls: EventClass, age: number, gender: number): boolean {
+  if (cls.gender !== 0 && cls.gender !== gender) return false
+  if (age < cls.min_age) return false
+  if (cls.max_age !== null && age > cls.max_age) return false
+  return true
+}
+
+/**
+ * Saran kelas dari berat badan (bawah eksklusif, atas inklusif, sama dengan master data).
+ * Hanya saran: berat tidak membatasi pilihan karena kelas final ditentukan saat timbang resmi.
+ */
+export function suggestClass(classes: EventClass[], weight: number | null): EventClass | undefined {
+  if (classes.length === 1) return classes[0]
+  if (weight === null || !(weight > 0)) return undefined
+  return classes.find(
+    (k) => (k.min_weight === null || weight > k.min_weight) && (k.max_weight === null || weight <= k.max_weight),
+  )
+}
+
+export function findPackage(packages: PricingPackage[], type: PricingType, count: number) {
+  return packages.find((p) => p.pricing_type === type && p.category_count === count)
+}
+
+export function genderLabel(g: Gender, lang: Lang): string {
+  if (g === 1) return lang === 'id' ? 'Putra' : 'Male'
+  if (g === 2) return lang === 'id' ? 'Putri' : 'Female'
+  return lang === 'id' ? 'Putra/Putri' : 'Mixed'
+}
+
+export function ageRangeLabel(min: number, max: number | null, lang: Lang): string {
+  if (max === null) return lang === 'id' ? `${min}+ tahun` : `${min}+ yrs`
+  return lang === 'id' ? `${min}–${max} tahun` : `${min}–${max} yrs`
+}
+
+export function pricingTypeLabel(t: PricingType, lang: Lang): string {
+  if (t === PRICING_TYPE.EARLY_BIRD) return 'Early Bird'
+  return lang === 'id' ? 'Normal' : 'Regular'
+}
+
+export function classLabel(k: EventClass, lang: Lang): string {
+  const weight = k.name === 'Open' || /^[-+]\d/.test(k.name) ? `${k.name}${k.name === 'Open' ? '' : ' kg'}` : k.name
+  return `${k.code} · ${genderLabel(k.gender, lang)} ${ageRangeLabel(k.min_age, k.max_age, lang)} · ${weight}`
+}
+
+export function periodLabel(p: Period, lang: Lang): { text: string; tone: 'open' | 'closed' } {
+  if (p.open) {
+    return {
+      text: lang === 'id'
+        ? `Pendaftaran dibuka · Harga ${pricingTypeLabel(p.pricingType, lang)}`
+        : `Registration open · ${pricingTypeLabel(p.pricingType, lang)} pricing`,
+      tone: 'open',
+    }
+  }
+  if (p.reason === 'NOT_OPEN') return { text: lang === 'id' ? 'Pendaftaran belum dibuka' : 'Registration not open yet', tone: 'closed' }
+  return { text: lang === 'id' ? 'Pendaftaran sudah ditutup' : 'Registration closed', tone: 'closed' }
+}

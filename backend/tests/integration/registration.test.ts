@@ -1,0 +1,255 @@
+import { randomUUID } from "node:crypto";
+import { athleteBody, DECL, loginDojo, setupHarness, type Harness } from "../helpers";
+
+let h: Harness;
+beforeAll(async () => { h = await setupHarness(); });
+afterAll(async () => { await h.close(); });
+beforeEach(() => { h.clock.now = new Date("2026-12-28T03:30:00Z"); h.hooks.afterCategoriesWritten = undefined; });
+
+const count = async (sql: string, params: unknown[] = []) => Number((await h.pool.query(sql, params)).rows[0].n);
+
+describe("event publik", () => {
+  it("menampilkan 45 kelas, 6 paket, dojo tanpa kode akses", async () => {
+    const res = await h.app.inject({ method: "GET", url: "/events/samurai-dream-cup-ii-2027" });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.categories.flatMap((c: any) => c.classes)).toHaveLength(45);
+    expect(body.packages).toHaveLength(6);
+    expect(body.payment_instructions).toContain("0059692771");
+    expect(JSON.stringify(body)).not.toContain(h.dojo1.code);
+    expect(body.period).toEqual({ open: true, pricingType: 1 });
+  });
+});
+
+describe("pendaftaran atlet", () => {
+  it("menolak tanpa pernyataan lengkap dan tidak menyimpan apa pun", async () => {
+    const a = await loginDojo(h);
+    const res = await a.inject("POST", "/dojo/athletes", athleteBody(h, { declarations: { ...DECL, handbook: false } }));
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe("DECLARATIONS_REQUIRED");
+    const res2 = await a.inject("POST", "/dojo/athletes", { ...athleteBody(h), declarations: undefined });
+    expect(res2.statusCode).toBe(400);
+    expect(await count(`SELECT count(*) n FROM athletes`)).toBe(0);
+    const dr = await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [h.dojo1.registrationId]);
+    expect(dr.rows[0].declarations_accepted_at).toBeNull();
+  });
+
+  it("menolak harga/paket/timestamp dari klien", async () => {
+    const a = await loginDojo(h);
+    for (const extra of [{ pricing_package_id: h.ids.packages.EB3 }, { price: 1 }, { created_at: "2020-01-01T00:00:00Z" }]) {
+      const res = await a.inject("POST", "/dojo/athletes", athleteBody(h, extra));
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it("Early Bird 1 kategori = PK01 300000, waktu persetujuan dari server", async () => {
+    const a = await loginDojo(h);
+    const res = await a.inject("POST", "/dojo/athletes", athleteBody(h));
+    expect(res.statusCode).toBe(201);
+    expect(res.json().athlete.package).toMatchObject({ id: h.ids.packages.EB1, fee: 300000, pricing_type: 1 });
+    const dr = await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [h.dojo1.registrationId]);
+    expect(dr.rows[0].declarations_accepted_at.toISOString()).toBe("2026-12-28T03:30:00.000Z");
+  });
+
+  it("retry create idempoten (berurutan dan bersamaan), tidak reprice", async () => {
+    const a = await loginDojo(h);
+    const body = athleteBody(h, { full_name: "Idem" });
+    const [r1, r2] = await Promise.all([a.inject("POST", "/dojo/athletes", body), a.inject("POST", "/dojo/athletes", body)]);
+    expect([r1.statusCode, r2.statusCode].sort()).toEqual([200, 201]);
+    h.clock.now = new Date("2027-01-05T00:00:00Z"); // periode Normal
+    const r3 = await a.inject("POST", "/dojo/athletes", body);
+    expect(r3.statusCode).toBe(200);
+    expect(r3.json().athlete.package.fee).toBe(300000);
+    expect(await count(`SELECT count(*) n FROM athletes WHERE id = $1`, [body.id])).toBe(1);
+    expect(await count(`SELECT count(*) n FROM athlete_categories WHERE athlete_id = $1`, [body.id])).toBe(1);
+    // UUID sama dari dojo lain = konflik.
+    const b = await loginDojo(h, h.dojo2);
+    expect((await b.inject("POST", "/dojo/athletes", body)).statusCode).toBe(409);
+  });
+
+  it("batas Early Bird eksklusif", async () => {
+    const a = await loginDojo(h);
+    h.clock.now = new Date("2026-12-31T16:59:59.999Z");
+    expect((await a.inject("POST", "/dojo/athletes", athleteBody(h))).json().athlete.package.pricing_type).toBe(1);
+    h.clock.now = new Date("2026-12-31T17:00:00.000Z");
+    const n = await a.inject("POST", "/dojo/athletes", athleteBody(h));
+    expect(n.json().athlete.package).toMatchObject({ pricing_type: 2, fee: 350000, includes_tshirt: false });
+    expect(n.json().athlete.tshirt_size).toBeNull();
+  });
+
+  it("validasi kelayakan: Kickboxing <15, gender, disiplin ganda; kelas berat lebih tinggi boleh", async () => {
+    const a = await loginDojo(h);
+    const kb14 = athleteBody(h, {
+      birth_date: "2012-06-01",
+      categories: [{ event_category_id: h.ids.categories.KICKBOXING, event_class_id: h.ids.classes.KB1 }],
+    });
+    expect((await a.inject("POST", "/dojo/athletes", kb14)).json().code).toBe("CLASS_NOT_ELIGIBLE");
+    const female = athleteBody(h, { gender: 2 });
+    expect((await a.inject("POST", "/dojo/athletes", female)).json().code).toBe("CLASS_NOT_ELIGIBLE");
+    const dup = athleteBody(h, {
+      categories: [
+        { event_category_id: h.ids.categories.KUMITE, event_class_id: h.ids.classes["14"] },
+        { event_category_id: h.ids.categories.KUMITE, event_class_id: h.ids.classes["15"] },
+      ],
+    });
+    expect((await a.inject("POST", "/dojo/athletes", dup)).json().code).toBe("DUPLICATE_DISCIPLINE");
+    const wrongCat = athleteBody(h, { categories: [{ event_category_id: h.ids.categories.KATA, event_class_id: h.ids.classes["14"] }] });
+    expect((await a.inject("POST", "/dojo/athletes", wrongCat)).json().code).toBe("INVALID_CLASS");
+    const heavier = athleteBody(h, { weight: 55, categories: [{ event_category_id: h.ids.categories.KUMITE, event_class_id: h.ids.classes["16"] }] });
+    expect((await a.inject("POST", "/dojo/athletes", heavier)).statusCode).toBe(201);
+  });
+
+  it("Kevin 3 disiplin = satu atlet, tiga kategori, PK03 600000", async () => {
+    const a = await loginDojo(h);
+    const res = await a.inject("POST", "/dojo/athletes", athleteBody(h, {
+      full_name: "Kevin", birth_date: "2005-03-03", weight: 68,
+      categories: [
+        { event_category_id: h.ids.categories.KUMITE, event_class_id: h.ids.classes["15"] },
+        { event_category_id: h.ids.categories.KATA, event_class_id: h.ids.classes.K3 },
+        { event_category_id: h.ids.categories.KICKBOXING, event_class_id: h.ids.classes.KB8 },
+      ],
+    }));
+    expect(res.statusCode).toBe(201);
+    expect(res.json().athlete.package).toMatchObject({ id: h.ids.packages.EB3, fee: 600000 });
+    expect(res.json().athlete.categories).toHaveLength(3);
+  });
+});
+
+describe("edit, upgrade, dan konkurensi", () => {
+  async function createBudi(a: any) {
+    const body = athleteBody(h, { full_name: `Budi ${randomUUID().slice(0, 4)}` });
+    const res = await a.inject("POST", "/dojo/athletes", body);
+    return res.json().athlete;
+  }
+  const kata = () => ({ event_category_id: h.ids.categories.KATA, event_class_id: h.ids.classes.K3 });
+  const kumite = () => ({ event_category_id: h.ids.categories.KUMITE, event_class_id: h.ids.classes["14"] });
+  const kb = () => ({ event_category_id: h.ids.categories.KICKBOXING, event_class_id: h.ids.classes.KB7 });
+
+  it("tambah Kata di periode Normal: perlu konfirmasi, lalu PK01 -> PK05 (600000)", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    h.clock.now = new Date("2027-01-05T01:45:00Z");
+    const patch = { version: budi.version, categories: [kumite(), kata()], declarations: DECL };
+    const q = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, patch);
+    expect(q.statusCode).toBe(409);
+    expect(q.json().code).toBe("QUOTE_REQUIRED");
+    expect(q.json().details.quote).toMatchObject({ previous_fee: 300000, new_fee: 600000, difference: 300000, normal_reprice_warning: true });
+    const ok = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, { ...patch, confirmed_fee: 600000 });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().athlete.package.id).toBe(h.ids.packages.N2);
+    expect(ok.json().athlete.version).toBe(budi.version + 1);
+  });
+
+  it("upgrade berurutan Dec 25 -> Dec 28 -> Jan 5: 300000 -> 500000 -> 750000", async () => {
+    const a = await loginDojo(h);
+    h.clock.now = new Date("2026-12-25T02:00:00Z");
+    const budi = await createBudi(a);
+    h.clock.now = new Date("2026-12-28T02:00:00Z");
+    const s1 = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
+      version: 1, categories: [kumite(), kata()], declarations: DECL, confirmed_fee: 500000,
+    });
+    expect(s1.json().quote).toMatchObject({ new_fee: 500000, difference: 200000 });
+    h.clock.now = new Date("2027-01-05T02:00:00Z");
+    const s2 = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
+      version: 2, categories: [kumite(), kata(), kb()], declarations: DECL, confirmed_fee: 750000,
+    });
+    expect(s2.json().quote).toMatchObject({ previous_fee: 500000, new_fee: 750000, difference: 250000 });
+  });
+
+  it("edit berat/nama di Normal mempertahankan Early Bird tanpa konfirmasi", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    h.clock.now = new Date("2027-01-05T00:00:00Z");
+    const res = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 57.5, declarations: DECL });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().athlete.package.id).toBe(h.ids.packages.EB1);
+    expect(res.json().athlete.weight).toBe(57.5);
+  });
+
+  it("hapus satu disiplin mempertahankan tier (proposed): EB2 -> EB1", async () => {
+    const a = await loginDojo(h);
+    const created = (await a.inject("POST", "/dojo/athletes", athleteBody(h, { categories: [kumite(), kata()] }))).json().athlete;
+    h.clock.now = new Date("2027-01-05T00:00:00Z");
+    const res = await a.inject("PATCH", `/dojo/athletes/${created.id}`, {
+      version: 1, categories: [kumite()], declarations: DECL, confirmed_fee: 300000,
+    });
+    expect(res.json().athlete.package.id).toBe(h.ids.packages.EB1);
+  });
+
+  it("quote basi di cutoff ditolak 409", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    h.clock.now = new Date("2026-12-31T16:59:00Z");
+    const q = await a.inject("POST", `/dojo/athletes/${budi.id}/quote`, { version: 1, categories: [kumite(), kata()] });
+    expect(q.json().quote.new_fee).toBe(500000);
+    h.clock.now = new Date("2026-12-31T17:00:00Z");
+    const res = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
+      version: 1, categories: [kumite(), kata()], declarations: DECL, confirmed_fee: 500000,
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("QUOTE_CHANGED");
+    expect(res.json().details.quote.new_fee).toBe(600000);
+  });
+
+  it("dua tab edit versi sama: satu sukses, satu 409", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    const [x, y] = await Promise.all([
+      a.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 60, declarations: DECL }),
+      a.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 61, declarations: DECL }),
+    ]);
+    expect([x.statusCode, y.statusCode].sort()).toEqual([200, 409]);
+  });
+
+  it("gagal di tengah repricing -> seluruh transaksi rollback", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    h.hooks.afterCategoriesWritten = async () => { throw new Error("fault injeksi test"); };
+    const res = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
+      version: 1, categories: [kumite(), kata()], declarations: DECL, confirmed_fee: 500000,
+    });
+    expect(res.statusCode).toBe(500);
+    expect(await count(`SELECT count(*) n FROM athlete_categories WHERE athlete_id = $1`, [budi.id])).toBe(1);
+    const row = (await h.pool.query(`SELECT pricing_package_id, version FROM athletes WHERE id = $1`, [budi.id])).rows[0];
+    expect(row).toEqual({ pricing_package_id: h.ids.packages.EB1, version: 1 });
+  });
+
+  it("update menjaga created_at dan memperbarui updated_at", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    const before = (await h.pool.query(`SELECT created_at, updated_at FROM athletes WHERE id = $1`, [budi.id])).rows[0];
+    await new Promise((r) => setTimeout(r, 20));
+    await h.pool.query(`UPDATE athletes SET created_at = '2000-01-01', weight = 56 WHERE id = $1`, [budi.id]);
+    const after = (await h.pool.query(`SELECT created_at, updated_at FROM athletes WHERE id = $1`, [budi.id])).rows[0];
+    expect(after.created_at).toEqual(before.created_at);
+    expect(after.updated_at.getTime()).toBeGreaterThan(before.updated_at.getTime());
+  });
+
+  it("package tidak bisa NULL di database", async () => {
+    await expect(h.pool.query(`UPDATE athletes SET pricing_package_id = NULL`)).rejects.toThrow();
+  });
+
+  it("setelah tutup: mutasi ditolak, dashboard tetap bisa dibaca", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    h.clock.now = new Date("2027-01-15T17:00:00Z");
+    expect((await a.inject("POST", "/dojo/athletes", athleteBody(h))).json().code).toBe("REGISTRATION_CLOSED");
+    expect((await a.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 50, declarations: DECL })).statusCode).toBe(403);
+    expect((await a.inject("DELETE", `/dojo/athletes/${budi.id}`, { version: 1, declarations: DECL })).statusCode).toBe(403);
+    const dash = await a.inject("GET", "/dojo/dashboard");
+    expect(dash.statusCode).toBe(200);
+    expect(dash.json().event.period).toEqual({ open: false, reason: "CLOSED" });
+  });
+
+  it("dashboard: total biaya = jumlah paket, akses lintas dojo ditolak", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    const dash = (await a.inject("GET", "/dojo/dashboard")).json();
+    const sum = dash.athletes.reduce((s: number, x: any) => s + x.package.fee, 0);
+    expect(dash.totals.registration_fee).toBe(sum);
+    expect(dash.totals.athletes).toBe(dash.athletes.length);
+    const b = await loginDojo(h, h.dojo2);
+    expect((await b.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 50, declarations: DECL })).statusCode).toBe(404);
+    expect((await b.inject("GET", "/dojo/dashboard")).json().athletes.some((x: any) => x.id === budi.id)).toBe(false);
+  });
+});

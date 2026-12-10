@@ -1,0 +1,243 @@
+# Shidokan Indonesia
+
+Repo ini berisi dua aplikasi:
+
+| Folder | Isi | Teknologi | Port default |
+|---|---|---|---|
+| `/` (root) | Website + portal pendaftaran turnamen (frontend) | Next.js 16, Tailwind v4 | 3000 (dev), 3002 (`pnpm start`) |
+| `backend/` | API pendaftaran Samurai Dream Cup II | Fastify, PostgreSQL, Redis | 4000 |
+
+Keduanya project terpisah dengan `package.json` dan `node_modules` masing-masing:
+
+- Frontend memakai **pnpm**.
+- Backend memakai **npm**.
+
+Panduan warna dan komponen ada di [THEME.md](THEME.md).
+
+---
+
+## Halaman pendaftaran
+
+| URL | Untuk siapa | Isi |
+|---|---|---|
+| `/pendaftaran` | Publik | Info event, kelas, biaya, login pelatih dojo |
+| `/pendaftaran/dojo` | Pelatih dojo | Tambah/ubah/hapus atlet, upload bukti transfer |
+| `/panitia/login`, `/panitia` | Panitia | Rekap semua dojo, filter, unduh Excel, tambah dojo |
+| `/panitia/dojo/[id]` | Panitia | Detail atlet dan bukti transfer satu dojo, reset kode akses |
+
+Frontend memanggil backend lewat path **`/api/...`**:
+
+- Di local, Next.js meneruskan `/api/*` ke `BACKEND_URL`. Pengaturannya ada di [next.config.mjs](next.config.mjs).
+- Di server, sebaiknya Nginx yang meneruskan `/api/` ke backend (lihat bagian Staging).
+
+---
+
+## Data awal (seed)
+
+| Script | Isi | Local | Staging | Production |
+|---|---|---|---|---|
+| `migrate` | Membuat tabel | ✓ | ✓ | ✓ |
+| `seed-master` | Event, kelas pertandingan, harga, rekening ([master-data.ts](backend/src/db/master-data.ts)) | ✓ | ✓ | ✓ |
+| `seed-dojos` | 19 dojo resmi dari Technical Handbook + pendaftaran ke event ([dojo-data.ts](backend/src/db/dojo-data.ts)) | ✓ | ✓ | ✓ |
+| `seed-demo` | 3 atlet dummy di dojo D01 dan D02 | ✓ | ✓ | ✗ ditolak |
+| `admin` / `admin:create` | Akun panitia | ✓ | ✓ | ✓ |
+
+Urutan menjalankan: **migrate → seed-master → seed-dojos → (seed-demo) → admin**.
+
+Semua seed aman dijalankan ulang dan tidak membuat data ganda.
+
+**Kode akses dojo:**
+
+- Di local, kodenya mudah diingat: `DEMO-D01`, `DEMO-D02`, dan seterusnya.
+- Di staging/production, kodenya acak dan **hanya ditulis ke file** (`--out=`), tidak ke layar atau log. Bagikan ke pelatih lewat jalur pribadi, lalu hapus file tersebut.
+- Dojo yang sudah terdaftar tidak dibuatkan kode baru. Untuk mengganti kode, pakai tombol **Reset kode** di `/panitia/dojo/[id]`.
+
+**Kontak pelatih** (kota, nama, no. HP) tidak ada di handbook, jadi awalnya diisi `-`. Untuk mengisinya, siapkan CSV (simpan di luar repo karena berisi data pribadi):
+
+```csv
+dojo_code,city,coach_name,phone
+D01,Sidoarjo,Nama Pelatih,08xxxxxxxxxx
+```
+
+Lalu jalankan `seed-dojos` dengan `--contacts=path/ke/file.csv`.
+
+**Menambah dojo setelah handbook diperbarui** (batas 15 Januari 2027): tambahkan baris di `OFFICIAL_DOJOS` pada [dojo-data.ts](backend/src/db/dojo-data.ts), lalu jalankan ulang `seed-dojos`.
+
+---
+
+## Menjalankan di local
+
+### 1. Yang perlu ada di laptop
+
+- Node.js 20 atau lebih baru, dan pnpm (`corepack enable`)
+- PostgreSQL dan Redis. Cara paling mudah memakai Docker Desktop:
+
+```powershell
+docker run -d --name shidokan-pg -e POSTGRES_USER=shidokan -e POSTGRES_PASSWORD=devpass -e POSTGRES_DB=shidokan_dev -p 5432:5432 postgres:17
+docker run -d --name shidokan-redis -p 6379:6379 redis:7
+```
+
+Kalau tidak memakai Docker, install PostgreSQL untuk Windows dan Memurai (Redis untuk Windows). Lalu buat user `shidokan` dan database `shidokan_dev`.
+
+Setelah laptop restart, nyalakan lagi container-nya dengan `docker start shidokan-pg shidokan-redis`.
+
+### 2. Backend
+
+```powershell
+cd backend
+copy .env.example .env
+```
+
+Buka `backend/.env`, lalu ganti `CHANGE_ME` di `DATABASE_URL` dengan password database. Contoh di atas memakai `devpass`. Setelah itu:
+
+```powershell
+npm install
+npm run dev:migrate
+npm run dev:seed-master -- --registration-start=2026-12-01T00:00:00Z
+npm run dev:seed-dojos
+npm run dev:seed-demo
+$env:ADMIN_USERNAME="admin"; $env:ADMIN_NAME="Admin Lokal"; $env:ADMIN_PASSWORD="passwordlokal123"; $env:ADMIN_ROLE="2"; npm run dev:admin
+npm run dev
+```
+
+Tanggal `--registration-start` dibuat di masa lalu supaya pendaftaran di local langsung terbuka.
+
+Cek backend sudah jalan: buka `http://127.0.0.1:4000/health`. Hasilnya harus `"status":"ok"`.
+
+### 3. Frontend
+
+Buka terminal baru di root repo:
+
+```powershell
+pnpm install
+pnpm dev
+```
+
+### 4. Coba
+
+| Peran | URL | Login |
+|---|---|---|
+| Pelatih | http://localhost:3000/pendaftaran | Pilih **Lion Surabaya**, kode `DEMO-D02` |
+| Panitia | http://localhost:3000/panitia/login | `admin` / `passwordlokal123` |
+
+### 5. Test backend
+
+```powershell
+cd backend
+npm test
+```
+
+Test memakai PostgreSQL embedded, jadi tidak perlu database atau Redis yang sedang jalan.
+
+### Masalah yang sering muncul
+
+| Gejala | Penyebab / solusi |
+|---|---|
+| Halaman pendaftaran: "Data event gagal dimuat" | Backend belum jalan, atau `seed-master` belum dijalankan |
+| Login: "Origin tidak valid" | `APP_ORIGINS` di `backend/.env` harus sama persis dengan alamat frontend (`http://localhost:3000`) |
+| Backend: `DATABASE_URL wajib diisi` | File `backend/.env` belum dibuat |
+| Backend: `TZ harus UTC` | Hapus variabel `TZ` dari environment Windows, atau set ke `UTC` |
+| Error 503 "Layanan sementara tidak tersedia" | PostgreSQL atau Redis mati |
+| Login ditolak terus | Kena batas 10 percobaan per 15 menit; tunggu, atau restart Redis di local |
+
+---
+
+## Staging
+
+> ⚠️ **Push ke branch `master` otomatis deploy frontend ke VPS** lewat [.github/workflows/ci.yml](.github/workflows/ci.yml). Uji dulu di staging sebelum merge ke `master`.
+
+Repo ini belum punya Dockerfile atau docker-compose untuk backend. Langkah di bawah menjalankan backend langsung dengan Node di server (Linux).
+
+### 1. Siapkan server
+
+- Node.js 20+, PostgreSQL, Redis (bisa container)
+- Buat database khusus staging, misalnya `shidokan_staging`. Jangan memakai database production.
+
+### 2. Environment backend
+
+Buat `backend/.env` di server. Jangan di-commit.
+
+```env
+NODE_ENV=production
+APP_ENV=staging
+PORT=4000
+HOST=127.0.0.1
+TZ=UTC
+DATABASE_URL=postgres://USER:PASSWORD@127.0.0.1:5432/shidokan_staging
+REDIS_URL=redis://127.0.0.1:6379/1
+APP_ORIGINS=https://staging.domain-kamu
+CHAOS_ENABLED=false
+RECEIPT_MAX_BYTES=5242880
+```
+
+Catatan:
+
+- `APP_ORIGINS` wajib `https://` di staging/production. Kalau tidak, backend menolak start.
+- Di staging/production, cookie dikirim dengan flag `Secure`, jadi situs **harus** diakses lewat HTTPS.
+- Pakai nomor database Redis yang berbeda dari production (`/1` vs `/0`) bila Redis-nya dipakai bersama.
+
+### 3. Build, migrasi, seed
+
+Di staging/production setiap script wajib diberi `--confirm-db=<nama database>`. Ini pengaman supaya tidak salah menulis ke database lain.
+
+```bash
+cd backend
+npm ci
+npm run build
+
+npm run db:migrate -- --confirm-db=shidokan_staging
+npm run db:seed-master -- --registration-start=2026-12-15T01:00:00Z --confirm-db=shidokan_staging
+npm run db:seed-dojos -- --out=/root/rahasia/kode-akses-staging.csv --confirm-db=shidokan_staging
+npm run db:seed-demo -- --confirm-db=shidokan_staging
+
+ADMIN_USERNAME=admin ADMIN_NAME="Panitia" ADMIN_PASSWORD='<minimal 12 karakter>' ADMIN_ROLE=2 \
+  npm run admin:create -- --confirm-db=shidokan_staging
+```
+
+- `--registration-start` adalah waktu buka pendaftaran dalam UTC. `2026-12-15T01:00:00Z` sama dengan 15 Des 2026 pukul 08.00 WIB.
+- `--out` tidak boleh menunjuk file yang sudah ada. Simpan di luar folder repo.
+
+### 4. Jalankan backend
+
+```bash
+pm2 start dist/server.js --name shidokan-backend-staging --cwd /path/ke/repo/backend
+pm2 save
+```
+
+Kalau isi `.env` berubah, `pm2 restart` tetap memakai env lama. Jalankan `pm2 delete shidokan-backend-staging` lalu `start` lagi.
+
+Cek: `curl http://127.0.0.1:4000/health` harus mengembalikan `"app_env":"staging"` dan nama database staging.
+
+### 5. Frontend dan Nginx
+
+Arahkan `/api/` ke backend, dan path lainnya ke frontend:
+
+```nginx
+location /api/ {
+    proxy_pass http://127.0.0.1:4000/;          # garis miring di akhir = prefix /api dibuang
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 6m;                    # bukti transfer maksimal 5 MB
+}
+location / {
+    proxy_pass http://127.0.0.1:3002;
+}
+```
+
+Kenapa lewat Nginx, bukan lewat proxy Next.js:
+
+- **Rate limit login.** Backend memakai IP asli pengunjung (dari `X-Forwarded-For` Nginx) untuk membatasi percobaan login. Kalau semua request lewat Next.js, semua pengunjung bisa terlihat sebagai satu IP dan saling memblokir.
+- **Docker.** Kalau frontend jalan di container Docker, `127.0.0.1` di dalam container bukan server host. Kalau tetap mau memakai proxy Next.js, set `BACKEND_URL` **saat build** (`next build`) ke alamat yang bisa dijangkau dari container.
+
+### 6. Production
+
+Langkahnya sama dengan staging, dengan perbedaan berikut:
+
+- `APP_ENV=production`, database dan domain production
+- `--registration-start` diisi tanggal buka resmi dari panitia
+- **Jangan** jalankan `seed-demo` (script ini memang akan menolak)
+- Sertakan `--contacts=` kalau data kontak pelatih sudah ada
+- Simpan file `--out` di tempat aman, bagikan kode ke pelatih, lalu hapus file tersebut
+
+Master harga dan deadline otomatis terkunci begitu pendaftaran dibuka. Pastikan `master-data.ts` sudah final sebelum `seed-master` dijalankan di production.

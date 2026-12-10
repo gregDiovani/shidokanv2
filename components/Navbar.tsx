@@ -43,6 +43,7 @@ const navLinks = [
   { href: '/black-belts', id: 'Kuro Obi', en: 'Kuro Obi' },
   { href: '/dojo', id: 'Dojo List', en: 'Dojo List' },
   { href: '/news', id: 'Berita Dojo', en: 'Dojo News' },
+  { href: '/pendaftaran', id: 'Pendaftaran', en: 'Registration' },
   { href: '/#faq', id: 'FAQ', en: 'FAQ' },
   { href: '/contact', id: 'Kontak', en: 'Contact' },
 ] as const

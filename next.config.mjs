@@ -21,6 +21,12 @@ const nextConfig = {
       },
     ]
   },
+  // Portal pendaftaran memanggil /api/* (same-origin) supaya cookie sesi backend ikut terkirim tanpa CORS.
+  // Dibaca saat `next build`; di production lebih baik Nginx yang meneruskan /api ke backend.
+  async rewrites() {
+    const backend = process.env.BACKEND_URL ?? 'http://127.0.0.1:4000'
+    return [{ source: '/api/:path*', destination: `${backend}/:path*` }]
+  },
   async redirects() {
     return [
       {
