@@ -65,11 +65,26 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
     schema: { params: { type: "object", required: ["slug"], properties: { slug: { type: "string", maxLength: 150 } } } },
   }, async (req, reply) => {
     const { slug } = req.params as { slug: string };
-    const { rows } = await deps.pool.query(
-      `SELECT d.file_name, d.mime_type, d.file_data
+    // Cek versi dulu tanpa mengambil isi file (PDF bisa beberapa MB).
+    const meta = await deps.pool.query(
+      `SELECT d.id, d.updated_at
          FROM event_documents d JOIN events e ON e.id = d.event_id
         WHERE e.slug = $1 AND e.is_active AND d.kind = 'handbook'`,
       [slug],
+    );
+    if (!meta.rows[0]) throw notFound("Technical Handbook belum tersedia");
+    // Versi = waktu unggah terakhir; berubah setiap panitia mengganti PDF.
+    const etag = `"hb-${new Date(meta.rows[0].updated_at).getTime()}"`;
+    // Browser boleh menyimpan, tapi selalu menanyakan versi (304 bila sama), jadi PDF baru langsung terlihat.
+    reply.header("ETag", etag).header("Cache-Control", "public, no-cache");
+    const ifNoneMatch = req.headers["if-none-match"];
+    if (ifNoneMatch && ifNoneMatch.split(",").map((t) => t.trim().replace(/^W\//, "")).includes(etag)) {
+      return reply.code(304).send();
+    }
+
+    const { rows } = await deps.pool.query(
+      `SELECT file_name, mime_type, file_data FROM event_documents WHERE id = $1`,
+      [meta.rows[0].id],
     );
     if (!rows[0]) throw notFound("Technical Handbook belum tersedia");
     const asciiName = rows[0].file_name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");

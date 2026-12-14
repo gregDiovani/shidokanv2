@@ -13,15 +13,16 @@ import {
 } from '@/lib/registration/format'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 
-export default function RegistrationPageBody() {
+export default function RegistrationPageBody({ initialEvent = null }: { initialEvent?: PublicEvent | null }) {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
   const router = useRouter()
 
-  const [event, setEvent] = useState<PublicEvent | null>(null)
+  // Data awal dari server (bila ada) supaya halaman langsung tampil tanpa layar "Memuat…".
+  const [event, setEvent] = useState<PublicEvent | null>(initialEvent)
   const [loadError, setLoadError] = useState('')
   const [hasDojoSession, setHasDojoSession] = useState(false)
-  const [openCategory, setOpenCategory] = useState<string | null>(null)
+  const [openCategory, setOpenCategory] = useState<string | null>(initialEvent?.categories[0]?.id ?? null)
 
   const [dojoId, setDojoId] = useState('')
   const [code, setCode] = useState('')
@@ -29,12 +30,14 @@ export default function RegistrationPageBody() {
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
+    // Selalu ambil ulang di browser: data server bisa berumur sampai 30 detik (status Early Bird/tutup).
     api<PublicEvent>(`/events/${EVENT_SLUG}`)
       .then((ev) => {
         setEvent(ev)
-        setOpenCategory(ev.categories[0]?.id ?? null)
+        setOpenCategory((cur) => cur ?? ev.categories[0]?.id ?? null)
       })
-      .catch((err) => setLoadError(errorMessage(err)))
+      // Bila data server sudah tampil, kegagalan refresh tidak perlu mengganti halaman dengan pesan error.
+      .catch((err) => { if (!initialEvent) setLoadError(errorMessage(err)) })
     // Pelatih yang masih punya sesi cukup diberi tombol lanjut, tidak perlu login ulang.
     api<SessionInfo>('/auth/session')
       .then((s) => setHasDojoSession(s.role === 'DOJO'))

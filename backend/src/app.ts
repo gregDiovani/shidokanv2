@@ -61,9 +61,10 @@ export async function buildApp(opts: BuildOptions) {
   await app.register(multipart, { limits: { fileSize: opts.env.RECEIPT_MAX_BYTES, files: 1 } });
 
   app.addHook("onRequest", originCheck(deps));
-  // Respons terautentikasi dan file privat tidak boleh di-cache.
+  // Default: tidak di-cache (respons terautentikasi & file privat). Route publik yang aman di-cache
+  // (mis. handbook PDF) menetapkan Cache-Control sendiri dan tidak ditimpa di sini.
   app.addHook("onSend", async (_req, reply) => {
-    reply.header("Cache-Control", "no-store");
+    if (!reply.hasHeader("Cache-Control")) reply.header("Cache-Control", "no-store");
   });
 
   app.setErrorHandler((error: FastifyError | AppError | any, req, reply) => {
