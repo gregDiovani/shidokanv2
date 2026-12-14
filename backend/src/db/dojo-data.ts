@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 
 /**
@@ -50,7 +50,7 @@ export interface SeedDojoResult {
 export async function seedOfficialDojos(
   client: PoolClient,
   eventId: string,
-  opts: { contacts?: Map<string, DojoContact>; accessCodeFor: (code: string) => string },
+  opts: { contacts?: Map<string, DojoContact>; accessCodeFor: (code: string, name: string) => string },
 ): Promise<SeedDojoResult[]> {
   const results: SeedDojoResult[] = [];
   for (const [code, name] of OFFICIAL_DOJOS) {
@@ -78,7 +78,7 @@ export async function seedOfficialDojos(
       contactMissing = !contact && [r.city, r.coach_name, r.phone].includes(UNKNOWN);
     }
 
-    const accessCode = opts.accessCodeFor(code);
+    const accessCode = opts.accessCodeFor(code, name);
     const reg = await client.query(
       `INSERT INTO dojo_registrations (id, event_id, dojo_id, access_code) VALUES ($1,$2,$3,$4)
        ON CONFLICT (event_id, dojo_id) DO NOTHING RETURNING id`,
@@ -91,5 +91,4 @@ export async function seedOfficialDojos(
   return results;
 }
 
-/** Sama dengan newAccessCode() di admin.route: 24 karakter hex acak. */
-export const randomAccessCode = () => randomBytes(12).toString("hex");
+

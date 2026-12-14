@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { makeAccessCode } from "../../lib/access-code";
 import type { FastifyInstance } from "fastify";
 import type { AppDeps } from "../../types";
 import { withTransaction } from "../../config/db";
@@ -16,8 +17,7 @@ const uuid = { type: "string", format: "uuid" } as const;
 const idParam = { type: "object", required: ["id"], properties: { id: uuid } } as const;
 const ts = { type: "string", format: "date-time" } as const;
 
-// Spec: randomBytes(12).toString('hex'); disimpan plaintext (tradeoff yang disepakati), tidak pernah di-log.
-const newAccessCode = () => randomBytes(12).toString("hex");
+// Format NAMADOJO-EVENT-XXXX (lib/access-code); disimpan plaintext (tradeoff yang disepakati), tidak pernah di-log.
 
 export default async function adminRoutes(app: FastifyInstance, opts: { deps: AppDeps }) {
   const { deps } = opts;
@@ -260,7 +260,12 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
   }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const { dojo_id } = req.body as { dojo_id: string };
-    const code = newAccessCode();
+    const meta = await deps.pool.query(
+      `SELECT d.dojo_code, d.name, e.slug FROM dojos d, events e WHERE d.id = $1 AND e.id = $2`,
+      [dojo_id, id],
+    );
+    if (!meta.rows[0]) throw notFound();
+    const code = makeAccessCode(meta.rows[0].dojo_code, meta.rows[0].name, meta.rows[0].slug);
     const { rows } = await deps.pool.query(
       `INSERT INTO dojo_registrations (id, event_id, dojo_id, access_code) VALUES ($1,$2,$3,$4)
        RETURNING id, event_id, dojo_id, access_enabled`,
@@ -272,7 +277,13 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
   // Reset darurat: kode baru + credential_version naik -> semua sesi lama gugur.
   app.post("/dojo-registrations/:id/reset-code", { preHandler: superadmin, schema: { params: idParam } }, async (req) => {
     const { id } = req.params as { id: string };
-    const code = newAccessCode();
+    const meta = await deps.pool.query(
+      `SELECT d.dojo_code, d.name, e.slug FROM dojo_registrations dr
+         JOIN dojos d ON d.id = dr.dojo_id JOIN events e ON e.id = dr.event_id WHERE dr.id = $1`,
+      [id],
+    );
+    if (!meta.rows[0]) throw notFound();
+    const code = makeAccessCode(meta.rows[0].dojo_code, meta.rows[0].name, meta.rows[0].slug);
     const { rows } = await deps.pool.query(
       `UPDATE dojo_registrations SET access_code = $2, credential_version = credential_version + 1
         WHERE id = $1 RETURNING id, credential_version`,
