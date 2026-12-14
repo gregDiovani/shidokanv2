@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { BookOpen, CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
+import { CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
@@ -89,12 +89,6 @@ export default function RegistrationPageBody() {
             {tr('Hari pertandingan', 'Competition day')}: {formatDate(event.event_date, lang)}
           </span>
         </div>
-        <Link
-          href={`${REGISTRATION_PATH}/juklak`}
-          className="mt-5 inline-flex items-center gap-2 rounded-md border border-crimson/40 px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-wider text-crimson transition-colors hover:bg-crimson/10 outline-none focus-visible:ring-1 focus-visible:ring-crimson/60"
-        >
-          <BookOpen size={16} /> {tr('Technical Handbook / Juklak', 'Technical Handbook')}
-        </Link>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-8">
