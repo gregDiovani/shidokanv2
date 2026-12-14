@@ -322,3 +322,77 @@ curl http://127.0.0.1:4000/health    # harus "app_env":"production" dan database
 Folder `~/rahasia` harus bisa ditulis oleh user di dalam container (uid 1000). Perubahan `env_file` berlaku setelah `docker compose up -d` (container dibuat ulang), tidak perlu `pm2 delete` seperti cara manual.
 
 CI hanya me-rebuild `web-shidokan`. Backend tetap di-update manual dengan langkah di atas, supaya migrasi dan backup selalu dijalankan dengan sadar.
+
+### Backend di k3s (VPS production)
+
+**Cara cepat:** pakai script [deploy/vps/shidokan-backend.sh](deploy/vps/shidokan-backend.sh) dari folder repo di VPS:
+
+```bash
+cd /srv/app/shidokan
+./deploy/vps/shidokan-backend.sh setup     # sekali di awal (tanya domain, nomor Redis, tanggal buka, akun panitia)
+./deploy/vps/shidokan-backend.sh deploy    # setiap rilis: pull, backup, build, deploy, migrasi, cek /health
+./deploy/vps/shidokan-backend.sh status    # kondisi backend
+./deploy/vps/shidokan-backend.sh logs      # log backend
+./deploy/vps/shidokan-backend.sh rollback  # kembali ke versi sebelumnya
+```
+
+Langkah manual di bawah ini adalah isi script tersebut, untuk referensi.
+
+Di VPS, Postgres dan Redis berjalan di k3s (namespace `default`, service `postgres` dan `redis`, tipe ClusterIP), dengan backup harian dari CronJob `postgres-backup`. Backend ikut dijalankan di k3s memakai [deploy/k8s/shidokan-backend.yaml](deploy/k8s/shidokan-backend.yaml), jadi port database tidak perlu dibuka ke luar.
+
+**Pertama kali**
+
+```bash
+cd /srv/app/shidokan && git fetch origin && git checkout <branch/tag yang dirilis> && git pull
+
+# 1. Database: cek ada, buat bila belum (user/password Postgres lihat Deployment/Secret postgres)
+kubectl exec deploy/postgres -- psql -U <user> -c '\l'
+kubectl exec deploy/postgres -- psql -U <user> -c 'CREATE DATABASE shidokan_prod'
+
+# 2. Redis: pilih nomor DB yang belum dipakai aplikasi lain (lihat "db3:" dst.)
+kubectl exec deploy/redis -- redis-cli info keyspace
+
+# 3. Image: build dengan Docker, impor ke containerd k3s
+docker build -t shidokan-backend:latest backend
+docker save shidokan-backend:latest | k3s ctr images import -
+
+# 4. Secret (tidak pernah di-commit)
+kubectl create secret generic shidokan-backend-env \
+  --from-literal=DATABASE_URL='postgres://<user>:<password>@postgres:5432/shidokan_prod' \
+  --from-literal=REDIS_URL='redis://redis:6379/<nomor-db-kosong>' \
+  --from-literal=APP_ORIGINS='https://<domain-production>'
+
+# 5. Pastikan clusterIP 10.43.200.40 belum dipakai, cek manifest, lalu terapkan
+kubectl get svc -A | grep 10.43.200.40
+kubectl apply --dry-run=server -f deploy/k8s/shidokan-backend.yaml
+kubectl apply -f deploy/k8s/shidokan-backend.yaml
+kubectl rollout status deploy/shidokan-backend
+
+# 6. Isi database (sekali)
+B="kubectl exec deploy/shidokan-backend --"
+$B node dist/scripts/migrate.js --confirm-db=shidokan_prod
+$B node dist/scripts/seed-master.js --registration-start=<ISO UTC> --confirm-db=shidokan_prod
+$B node dist/scripts/seed-dojos.js --out=/tmp/kode-akses.csv --confirm-db=shidokan_prod
+kubectl cp default/$(kubectl get pod -l app=shidokan-backend -o name | cut -d/ -f2):/tmp/kode-akses.csv /root/rahasia/kode-akses.csv
+$B rm /tmp/kode-akses.csv
+kubectl exec deploy/shidokan-backend -- env ADMIN_USERNAME=admin ADMIN_NAME="Panitia" \
+  ADMIN_PASSWORD='<min 12 karakter>' ADMIN_ROLE=2 node dist/scripts/create-admin.js --confirm-db=shidokan_prod
+
+# 7. Cek dari host
+curl http://10.43.200.40:4000/health   # "app_env":"production", database shidokan_prod
+```
+
+Nginx: arahkan `location /api/` ke `proxy_pass http://10.43.200.40:4000/;` (lihat contoh blok Nginx di atas), lalu `nginx -t && systemctl reload nginx`.
+
+**Update versi baru**
+
+```bash
+cd /srv/app/shidokan && git pull
+kubectl create job --from=cronjob/postgres-backup pre-deploy-$(date +%Y%m%d%H%M)   # backup dulu
+docker build -t shidokan-backend:latest backend
+docker save shidokan-backend:latest | k3s ctr images import -
+kubectl rollout restart deploy/shidokan-backend && kubectl rollout status deploy/shidokan-backend
+kubectl exec deploy/shidokan-backend -- node dist/scripts/migrate.js --confirm-db=shidokan_prod
+```
+
+Rollback cepat: `kubectl rollout undo deploy/shidokan-backend` hanya berguna bila image lama masih bertag berbeda; cara paling aman adalah checkout commit sebelumnya lalu ulangi build + impor + restart. Migrasi bersifat aditif, jadi tidak perlu dibatalkan.
