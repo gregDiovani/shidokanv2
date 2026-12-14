@@ -118,7 +118,17 @@ async function findPackage(client: PoolClient, eventId: string, type: PricingTyp
   return rows[0];
 }
 
+/** Nama atlet disimpan huruf kapital dengan spasi dirapikan, supaya seragam di daftar, Excel, dan bagan. */
+export function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLocaleUpperCase("id-ID");
+}
+
+/** Rapikan & validasi field dasar. Mengubah input di tempat (nama dinormalisasi). */
 function validateBasicFields(f: Partial<AthleteFields>) {
+  if (f.full_name !== undefined) {
+    f.full_name = normalizeName(f.full_name);
+    if (!f.full_name) throw badRequest("INVALID_NAME", "Nama lengkap wajib diisi");
+  }
   if (f.birth_date !== undefined && !isValidDateString(f.birth_date)) {
     throw badRequest("INVALID_BIRTH_DATE", "Tanggal lahir tidak valid");
   }

@@ -7,9 +7,10 @@ import {
   type Athlete, type PricingType, type PublicEvent, type Quote,
 } from '@/lib/registration/api'
 import {
-  ageOn, classLabel, eligibilityReason, findPackage, isClassEligible, pricingTypeLabel, rupiah, suggestClass, TSHIRT_SIZES, PRICING_TYPE,
+  ageOn, classLabel, eligibilityReason, findPackage, isClassEligible, pricingTypeLabel, rupiah, suggestClass, TSHIRT_SIZES,
 } from '@/lib/registration/format'
 import { Info } from 'lucide-react'
+import { TOURNAMENT } from '@/lib/registration/event-info'
 import { Btn, Field, inputClass, Notice } from './ui'
 
 interface CategoryState {
@@ -108,7 +109,7 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
 
   function payloadFields() {
     return {
-      full_name: fullName.trim(),
+      full_name: fullName.trim().replace(/\s+/g, ' '),
       birth_date: birthDate,
       gender: gender as 1 | 2,
       weight: weightNum as number,
@@ -188,26 +189,24 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
     return (
       <div className="space-y-6">
         <Notice tone="warning" title={tr('Konfirmasi perubahan biaya', 'Confirm fee change')}>
-          {pendingQuote.previous_fee !== null ? (
-            <p>
-              {tr('Biaya atlet ini berubah dari', 'Fee for this athlete changes from')} <strong className="text-foreground">{rupiah(pendingQuote.previous_fee)}</strong>{' '}
-              {tr('menjadi', 'to')} <strong className="text-foreground">{rupiah(pendingQuote.new_fee)}</strong>
-              {pendingQuote.difference !== null && pendingQuote.difference !== 0 && (
-                <> ({pendingQuote.difference > 0 ? '+' : '−'}{rupiah(Math.abs(pendingQuote.difference))})</>
-              )}.
-            </p>
-          ) : (
-            <p>
-              {tr('Biaya terbaru dari server:', 'Latest fee from server:')} <strong className="text-foreground">{rupiah(pendingQuote.new_fee)}</strong>{' '}
-              ({pricingTypeLabel(pendingQuote.pricing_type, lang)})
-            </p>
-          )}
+          <p className="text-base">
+            {pendingQuote.previous_fee !== null && (
+              <>
+                <span className="line-through opacity-70">{rupiah(pendingQuote.previous_fee)}</span>{' → '}
+              </>
+            )}
+            <strong className="text-foreground">{rupiah(pendingQuote.new_fee)}</strong>{' '}
+            <span className="text-sm">({pricingTypeLabel(pendingQuote.pricing_type, lang)})</span>
+          </p>
           {pendingQuote.normal_reprice_warning && (
             <p className="mt-2">
               {tr(
-                'Karena ada disiplin baru setelah masa Early Bird berakhir, seluruh paket atlet ini memakai harga Normal.',
-                'Because a new discipline is added after Early Bird ended, the whole package uses Regular pricing.',
+                'Ada disiplin baru setelah Early Bird berakhir, jadi harga berubah ke Normal. ',
+                'A discipline was added after Early Bird ended, so the fee changes to Regular. ',
               )}
+              <strong className="text-foreground">
+                {tr('Harga tidak bisa kembali ke Early Bird.', 'It cannot go back to Early Bird.')}
+              </strong>
             </p>
           )}
         </Notice>
@@ -232,7 +231,15 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
     >
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Field label={tr('Nama lengkap', 'Full name')} htmlFor="full_name" required className="sm:col-span-2">
-          <input id="full_name" maxLength={150} value={fullName} onChange={(e) => setFullName(e.target.value)} className={inputClass} />
+          <input
+            id="full_name"
+            maxLength={150}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value.toLocaleUpperCase('id-ID'))}
+            autoCapitalize="characters"
+            autoComplete="off"
+            className={inputClass}
+          />
         </Field>
         <Field
           label={tr('Tanggal lahir', 'Date of birth')}
@@ -258,7 +265,15 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
             ))}
           </div>
         </Field>
-        <Field label={tr('Berat badan (kg)', 'Weight (kg)')} htmlFor="weight" required>
+        <Field
+          label={tr('Berat badan (kg)', 'Weight (kg)')}
+          htmlFor="weight"
+          required
+          hint={tr(
+            `Isi perkiraan berat saat timbang resmi (${TOURNAMENT.weighIn.id}). .`,
+            `Enter the expected weight at the official weigh-in (${TOURNAMENT.weighIn.en}).`,
+          )}
+        >
           <input
             id="weight" type="number" inputMode="decimal" step="0.1" min="1" max="999.99"
             value={weight} onChange={(e) => setWeight(e.target.value)} className={inputClass}
@@ -339,6 +354,30 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
                     })}
                   </select>
                 )}
+                {(() => {
+                  // Peringatan bila berat yang diisi di luar rentang kelas terpilih (Kata tidak punya batas berat).
+                  const k = s.enabled ? c.classes.find((x) => x.id === s.classId) : undefined
+                  if (!k || weightNum === null || !(weightNum > 0)) return null
+                  if (k.min_weight === null && k.max_weight === null) return null
+                  const tooLight = k.min_weight !== null && weightNum <= k.min_weight
+                  const tooHeavy = k.max_weight !== null && weightNum > k.max_weight
+                  if (!tooLight && !tooHeavy) return null
+                  const suggested = suggestClass(eligibleByCategory[c.id], weightNum)
+                  return (
+                    <p className="mt-2 flex items-start gap-1.5 text-xs text-[#fbbf24]">
+                      <Info size={13} className="mt-0.5 shrink-0" />
+                      <span>
+                        {tooHeavy
+                          ? tr(`Berat ${weightNum} kg melebihi kelas ini (${k.name} kg).`, `${weightNum} kg is above this class (${k.name} kg).`)
+                          : tr(`Berat ${weightNum} kg lebih ringan dari kelas ini (${k.name} kg) — boleh naik kelas.`, `${weightNum} kg is below this class (${k.name} kg) — moving up is allowed.`)}
+                        {suggested && suggested.id !== k.id && (
+                          <> {tr('Kelas sesuai berat:', 'Matching class:')} <strong>{suggested.code} ({suggested.name}{suggested.name === 'Open' ? '' : ' kg'})</strong>.</>
+                        )}
+                        {' '}{tr('Kelas final mengikuti hasil timbang resmi.', 'Final class follows the official weigh-in.')}
+                      </span>
+                    </p>
+                  )
+                })()}
               </div>
             )
           })}
@@ -368,12 +407,7 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
         </div>
         <p className="font-display text-2xl font-bold">{estimate ? rupiah(estimate.price) : '—'}</p>
       </div>
-      {isEdit && estimatedType === PRICING_TYPE.NORMAL && athlete!.package.pricing_type === PRICING_TYPE.EARLY_BIRD && (
-        <Notice tone="warning">
-          {tr('Menambah disiplin setelah Early Bird berakhir membuat seluruh paket atlet ini memakai harga Normal.',
-            'Adding a discipline after Early Bird makes the whole package use Regular pricing.')}
-        </Notice>
-      )}
+      {/* Peringatan pindah ke harga Normal sengaja hanya muncul saat Simpan (layar konfirmasi), tidak saat mencentang. */}
 
       {error && <Notice tone="error">{error}</Notice>}
 

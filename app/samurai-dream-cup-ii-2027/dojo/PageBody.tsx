@@ -1,16 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Check, Download, LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
+import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import {
   api, API_BASE, ApiError, errorMessage, EVENT_SLUG, setCsrfToken,
   type Athlete, type Declarations, type PublicEvent, type Roster, type SessionInfo,
 } from '@/lib/registration/api'
-import { ageOn, formatDate, formatDeadline, genderLabel, periodLabel, PRICING_TYPE, pricingTypeLabel, rupiah } from '@/lib/registration/format'
-import { Btn, DisciplineBadge, Eyebrow, LoadingScreen, Modal, Notice, Stat, Toast } from '@/components/registration/ui'
+import { ageOn, formatDeadline, genderLabel, periodLabel, PRICING_TYPE, pricingTypeLabel, rupiah, weightLabel } from '@/lib/registration/format'
+import { Btn, DisciplineBadge, Eyebrow, LoadingScreen, Modal, Notice, Pagination, Stat, Toast } from '@/components/registration/ui'
 import AthleteForm from '@/components/registration/AthleteForm'
 import ReceiptPanel from '@/components/registration/ReceiptPanel'
 import ContactForm from '@/components/registration/ContactForm'
@@ -18,6 +19,7 @@ import FeeTable from '@/components/registration/FeeTable'
 import { cn } from '@/lib/utils'
 
 const DAY = 86_400_000
+const PAGE_SIZE = 10
 const NO_DECL: Declarations = { documents: false, handbook: false, data_accuracy: false }
 
 const DECL_ITEMS: { key: keyof Declarations; id: string; en: string }[] = [
@@ -58,6 +60,8 @@ export default function DojoDashboardBody() {
   const [decl, setDecl] = useState<Declarations>(NO_DECL)
   const [declSaving, setDeclSaving] = useState(false)
   const [declError, setDeclError] = useState('')
+  const [page, setPage] = useState(1)
+  const listRef = useRef<HTMLDivElement>(null)
   const clearFlash = useCallback(() => setFlash(''), [])
 
   const loadRoster = useCallback(async () => {
@@ -68,7 +72,7 @@ export default function DojoDashboardBody() {
       return r
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        router.replace('/pendaftaran')
+        router.replace(REGISTRATION_PATH)
         return null
       }
       setLoadError(errorMessage(err))
@@ -80,10 +84,10 @@ export default function DojoDashboardBody() {
     ;(async () => {
       try {
         const s = await api<SessionInfo>('/auth/session')
-        if (s.role !== 'DOJO') return router.replace('/pendaftaran')
+        if (s.role !== 'DOJO') return router.replace(REGISTRATION_PATH)
         setCsrfToken(s.csrf_token)
       } catch {
-        return router.replace('/pendaftaran')
+        return router.replace(REGISTRATION_PATH)
       }
       const r = await loadRoster()
       try {
@@ -122,7 +126,7 @@ export default function DojoDashboardBody() {
       // Sesi mungkin sudah kedaluwarsa; tetap arahkan keluar.
     }
     setCsrfToken(null)
-    router.replace('/pendaftaran')
+    router.replace(REGISTRATION_PATH)
   }
 
   async function confirmDelete() {
@@ -153,6 +157,16 @@ export default function DojoDashboardBody() {
 
   const isOpen = roster.event.period.open
   const period = periodLabel(roster.event.period, lang)
+
+  // Pagination daftar atlet; halaman dijepit supaya tetap valid setelah atlet dihapus.
+  const totalPages = Math.max(1, Math.ceil(roster.athletes.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageStart = (currentPage - 1) * PAGE_SIZE
+  const pagedAthletes = roster.athletes.slice(pageStart, pageStart + PAGE_SIZE)
+  const goToPage = (p: number) => {
+    setPage(p)
+    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   const now = new Date(roster.event.server_time).getTime()
   const daysLeft = Math.max(0, Math.ceil((new Date(roster.event.registration_end).getTime() - now) / DAY))
@@ -293,11 +307,16 @@ export default function DojoDashboardBody() {
 
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-3">
           {/* Daftar atlet */}
-          <div className="lg:col-span-2">
-            <div className="mb-4 flex items-center justify-between gap-4">
-              <h2 className="font-display text-3xl font-bold uppercase">{tr('Daftar Atlet', 'Athletes')}</h2>
+          <div ref={listRef} className="scroll-mt-28 lg:col-span-2">
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div>
+                <h2 className="font-display text-3xl font-bold uppercase">{tr('Daftar Atlet', 'Athletes')}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {roster.athletes.length} {tr('atlet terdaftar', roster.athletes.length === 1 ? 'athlete registered' : 'athletes registered')}
+                </p>
+              </div>
               {isOpen && (
-                <Btn onClick={() => { setFlash(''); setEditing('new') }}>
+                <Btn onClick={() => { setFlash(''); setEditing('new') }} className="shadow-[0_8px_24px_-8px] shadow-crimson/60">
                   <Plus size={16} /> {tr('Tambah atlet', 'Add athlete')}
                 </Btn>
               )}
@@ -308,58 +327,60 @@ export default function DojoDashboardBody() {
                 {tr('Belum ada atlet terdaftar.', 'No athletes registered yet.')}
               </div>
             ) : (
-              <div className="space-y-3">
-                {roster.athletes.map((a) => {
+              <div className="space-y-4">
+                {pagedAthletes.map((a) => {
                   const age = ageOn(a.birth_date, roster.event.age_reference_date)
                   return (
-                    <article key={a.id} className="rounded-lg border bg-card p-5 transition-colors hover:border-white/15">
+                    <article
+                      key={a.id}
+                      className="group rounded-xl border border-white/10 bg-linear-to-b from-white/3 to-transparent p-5 shadow-[0_10px_30px_-15px_rgba(0,0,0,0.8)] transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-white/20 sm:px-7 sm:py-6"
+                    >
                       <div className="flex items-start justify-between gap-4">
                         <div className="min-w-0">
-                          <h3 className="truncate text-xl font-bold uppercase leading-tight">{a.full_name}</h3>
-                          <p className="mt-1.5 text-sm text-foreground/75">
-                            {genderLabel(a.gender, lang)} · {age} {tr('th', 'yrs')} · {a.weight} kg
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {tr('Lahir', 'Born')} {formatDate(a.birth_date, lang)}
-                            {a.kta_number && <> · KTA {a.kta_number}</>}
-                            {a.tshirt_size && <> · {tr('Kaos', 'Shirt')} {a.tshirt_size}</>}
+                          <h3 className="truncate text-xl font-bold leading-tight sm:text-2xl">{a.full_name}</h3>
+                          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 text-sm text-muted-foreground">
+                            {[
+                              genderLabel(a.gender, lang),
+                              age != null ? `${age} ${tr('tahun', 'yrs')}` : null,
+                              `${a.weight} kg`,
+                              a.tshirt_size ? `${tr('Kaos', 'Shirt')} ${a.tshirt_size}` : null,
+                            ]
+                              .filter(Boolean)
+                              .map((item, i) => (
+                                <span key={i} className="inline-flex items-center gap-2.5">
+                                  {i > 0 && <span aria-hidden className="size-1 rounded-full bg-muted-foreground/60" />}
+                                  {item}
+                                </span>
+                              ))}
                           </p>
                         </div>
-                        <div className="flex shrink-0 flex-col items-end">
-                          <span
-                            className={cn(
-                              'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
-                              a.package.pricing_type === PRICING_TYPE.EARLY_BIRD
-                                ? 'bg-[#f59e0b]/15 text-[#fbbf24] ring-[#f59e0b]/30'
-                                : 'bg-muted text-muted-foreground ring-white/10',
-                            )}
-                          >
+                        <div className="shrink-0 text-right">
+                          <p className="font-display text-xl font-bold tabular-nums sm:text-2xl">{rupiah(a.package.fee)}</p>
+                          <p className={cn('mt-0.5 text-sm', a.package.pricing_type === PRICING_TYPE.EARLY_BIRD ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
                             {pricingTypeLabel(a.package.pricing_type, lang)}
-                          </span>
-                          <p className="mt-1.5 font-display text-lg font-bold tabular-nums text-crimson">{rupiah(a.package.fee)}</p>
+                          </p>
                         </div>
                       </div>
 
-                      <div className="mt-4 flex flex-wrap gap-2 border-t border-white/5 pt-4">
+                      <div className="mt-4 flex flex-wrap gap-2">
                         {a.categories.map((c) => (
                           <DisciplineBadge key={c.id} discipline={c.category_code}>
-                            <span className="font-bold">{c.category_name}</span>
-                            <span className="ml-1.5 opacity-70">{c.class_code} {c.class_name}</span>
+                            <span title={`${c.class_code} · ${c.class_name}`}>{c.category_name} {weightLabel(c.class_name)}</span>
                           </DisciplineBadge>
                         ))}
                       </div>
                       {isOpen && (
-                        <div className="mt-8 flex items-center justify-between gap-3">
-                          <Btn size="sm" variant="ghost" onClick={() => { setFlash(''); setEditing(a) }}>
-                            <Pencil size={13} /> {tr('Ubah', 'Edit')}
+                        <div className="mt-6 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
+                          <Btn size="sm" variant="ghost" onClick={() => { setFlash(''); setEditing(a) }} className="normal-case tracking-normal text-foreground/85">
+                            <Pencil size={14} /> {tr('Ubah', 'Edit')}
                           </Btn>
-                          {/* Hapus sengaja samar supaya tidak terpencet; warna merah muncul saat hover. */}
+                          {/* Hapus tetap samar; warna merah muncul saat hover supaya tidak terpencet. */}
                           <button
                             type="button"
                             onClick={() => { setDeleteError(''); setDeleting(a) }}
                             aria-label={tr('Hapus', 'Delete')}
                             title={tr('Hapus atlet', 'Remove athlete')}
-                            className="rounded-md p-2 text-muted-foreground/50 transition-colors hover:bg-crimson/10 hover:text-crimson"
+                            className="rounded-md border p-2 text-muted-foreground transition-colors hover:border-crimson/40 hover:bg-crimson/10 hover:text-crimson"
                           >
                             <Trash2 size={15} />
                           </button>
@@ -368,6 +389,17 @@ export default function DojoDashboardBody() {
                     </article>
                   )
                 })}
+                <div className="pt-3">
+                  <Pagination
+                    page={currentPage}
+                    totalPages={totalPages}
+                    onChange={goToPage}
+                    summary={tr(
+                      `Menampilkan ${pageStart + 1}–${pageStart + pagedAthletes.length} dari ${roster.athletes.length} atlet`,
+                      `Showing ${pageStart + 1}–${pageStart + pagedAthletes.length} of ${roster.athletes.length} athletes`,
+                    )}
+                  />
+                </div>
               </div>
             )}
 
@@ -393,7 +425,7 @@ export default function DojoDashboardBody() {
 
             {/* Daftar harga (hanya terlihat setelah login pelatih) */}
             <div className="mt-12">
-              <FeeTable packages={event.packages} period={roster.event.period} />
+              <FeeTable packages={event.packages} period={roster.event.period} earlyBirdEnd={roster.event.early_bird_end} />
             </div>
           </div>
 

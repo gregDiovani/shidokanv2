@@ -3,8 +3,13 @@ import { currentPeriod } from "../../lib/domain";
 
 type Db = Pool | PoolClient;
 
-/** Roster + bukti transfer satu dojo. Tidak pernah mengambil kolom BYTEA di query daftar. */
-export async function loadRoster(db: Db, dojoRegistrationId: string, now: Date) {
+/**
+ * Roster + bukti transfer satu dojo. Tidak pernah mengambil kolom BYTEA di query daftar.
+ * Bukti yang dihapus pelatih (soft delete) hanya ikut bila includeDeletedReceipts (tampilan panitia).
+ */
+export async function loadRoster(
+  db: Db, dojoRegistrationId: string, now: Date, opts: { includeDeletedReceipts?: boolean } = {},
+) {
   const reg = await db.query(
     `SELECT dr.id, dr.event_id, dr.dojo_id, dr.version, dr.access_enabled, dr.declarations_accepted_at,
             d.dojo_code, d.name AS dojo_name, d.city, d.coach_name, d.phone, d.email,
@@ -41,9 +46,11 @@ export async function loadRoster(db: Db, dojoRegistrationId: string, now: Date) 
     [dojoRegistrationId],
   );
   const receipts = await db.query(
-    `SELECT id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at
-       FROM payments WHERE dojo_registration_id = $1 ORDER BY created_at, id`,
-    [dojoRegistrationId],
+    `SELECT id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at, deleted_at
+       FROM payments
+      WHERE dojo_registration_id = $1 AND ($2::boolean OR deleted_at IS NULL)
+      ORDER BY created_at, id`,
+    [dojoRegistrationId, opts.includeDeletedReceipts ?? false],
   );
 
   const byAthlete = new Map<string, any[]>();

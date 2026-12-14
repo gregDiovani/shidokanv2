@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { BookOpen, CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
+import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
 import {
   ageRangeLabel, formatDate, formatDeadline, genderLabel, periodLabel,
@@ -50,7 +51,7 @@ export default function RegistrationPageBody() {
         json: { event_slug: EVENT_SLUG, dojo_id: dojoId, access_code: code.trim() },
       })
       setCsrfToken(s.csrf_token)
-      router.push('/pendaftaran/dojo')
+      router.push(`${REGISTRATION_PATH}/dojo`)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setLoginError(tr('Dojo atau kode akses salah.', 'Wrong dojo or access code.'))
@@ -89,7 +90,7 @@ export default function RegistrationPageBody() {
           </span>
         </div>
         <Link
-          href="/pendaftaran/juklak"
+          href={`${REGISTRATION_PATH}/juklak`}
           className="mt-5 inline-flex items-center gap-2 rounded-md border border-crimson/40 px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-wider text-crimson transition-colors hover:bg-crimson/10"
         >
           <BookOpen size={16} /> {tr('Technical Handbook / Juklak', 'Technical Handbook')}
@@ -188,7 +189,7 @@ export default function RegistrationPageBody() {
 
               {hasDojoSession && (
                 <Link
-                  href="/pendaftaran/dojo"
+                  href={`${REGISTRATION_PATH}/dojo`}
                   className="mb-6 block rounded-md border border-crimson/40 px-5 py-3 text-center font-display text-sm font-semibold uppercase tracking-wider text-crimson transition-colors hover:bg-crimson/10"
                 >
                   {tr('Lanjut ke dashboard dojo', 'Continue to dojo dashboard')}
@@ -203,7 +204,9 @@ export default function RegistrationPageBody() {
                     <select id="dojo" required value={dojoId} onChange={(e) => setDojoId(e.target.value)} className={inputClass}>
                       <option value="">{tr('— Pilih dojo —', '— Select dojo —')}</option>
                       {event.dojos.map((d) => (
-                        <option key={d.id} value={d.id}>{d.name} · {d.city}</option>
+                        <option key={d.id} value={d.id}>
+                          {d.name}{d.city && d.city.trim() !== '-' ? ` · ${d.city}` : ''}
+                        </option>
                       ))}
                     </select>
                   </Field>

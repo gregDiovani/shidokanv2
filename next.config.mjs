@@ -29,6 +29,10 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // Portal pendaftaran pindah ke rute nama event; link lama tetap jalan.
+      // Ejaan berhuruf besar ditangani proxy.ts (pencocokan redirect di sini tidak peka huruf besar -> loop).
+      { source: '/pendaftaran', destination: '/samurai-dream-cup-ii-2027', permanent: false },
+      { source: '/pendaftaran/:path*', destination: '/samurai-dream-cup-ii-2027/:path*', permanent: false },
       {
         source: '/about/shihan',
         destination: '/about/erick-danurahardja',

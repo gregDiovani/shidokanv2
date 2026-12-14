@@ -2,7 +2,7 @@
 
 Panduan menyalakan backend pendaftaran Samurai Dream Cup II di laptop (Windows, PowerShell).
 
-Backend ini adalah API (Fastify) yang dipakai halaman `/pendaftaran` dan `/panitia` di frontend.
+Backend ini adalah API (Fastify) yang dipakai halaman `/samurai-dream-cup-ii-2027` dan `/panitia` di frontend.
 
 Backend butuh 2 layanan lain:
 
@@ -86,7 +86,7 @@ npm run dev:seed-demo
 | Perintah | Hasil |
 |---|---|
 | `dev:migrate` | Membuat semua tabel |
-| `dev:seed-master` | Membuat event, kelas pertandingan, harga, info rekening |
+| `dev:seed-master` | Membuat event, kelas pertandingan, harga, info rekening. Untuk uji deadline: `-- --early-bird-end=+3m --registration-end=+6m`, kembalikan dengan `-- --restore-deadlines` |
 | `dev:seed-dojos` | Membuat 19 dojo resmi dengan kode akses `DEMO-D01` sampai `DEMO-D19` |
 | `dev:seed-demo` | Menambah 3 atlet contoh di dojo D01 dan D02 |
 
@@ -145,7 +145,7 @@ Kalau `pnpm` belum terpasang, jalankan sekali `npm install -g pnpm@9.15.0`, atau
 
 | Peran | Buka | Login |
 |---|---|---|
-| Pelatih dojo | http://localhost:3000/pendaftaran | Dojo **Lion Surabaya**, kode `DEMO-D02` |
+| Pelatih dojo | http://localhost:3000/samurai-dream-cup-ii-2027 | Dojo **Lion Surabaya**, kode `DEMO-D02` |
 | Panitia | http://localhost:3000/panitia/login | `admin` / `passwordlokal123` |
 
 Frontend memanggil backend lewat `http://localhost:3000/api/...`. Next.js meneruskannya ke port 4000, jadi backend harus jalan duluan.

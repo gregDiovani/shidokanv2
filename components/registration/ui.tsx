@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 // Komponen kecil portal pendaftaran. Semua warna memakai token tema (lihat THEME.md), bukan hex.
@@ -199,6 +199,52 @@ export function Modal({
         <div className="p-6">{children}</div>
       </div>
     </div>
+  )
+}
+
+/** Nomor halaman yang ditampilkan: awal, akhir, dan sekitar halaman aktif; celah jadi "…". */
+function pageItems(page: number, total: number): (number | '…')[] {
+  const keep = new Set([1, total, page - 1, page, page + 1].filter((p) => p >= 1 && p <= total))
+  const sorted = [...keep].sort((a, b) => a - b)
+  const out: (number | '…')[] = []
+  sorted.forEach((p, i) => {
+    if (i > 0 && p - sorted[i - 1] > 1) out.push(p - sorted[i - 1] === 2 ? p - 1 : '…')
+    out.push(p)
+  })
+  return out
+}
+
+export function Pagination({
+  page, totalPages, onChange, summary,
+}: { page: number; totalPages: number; onChange: (page: number) => void; summary?: ReactNode }) {
+  if (totalPages <= 1) return null
+  const base = 'inline-flex h-9 min-w-9 items-center justify-center rounded-md border px-2 text-sm tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40'
+  return (
+    <nav aria-label="Pagination" className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+      {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
+      <div className="flex items-center gap-1.5">
+        <button type="button" aria-label="Sebelumnya" disabled={page <= 1} onClick={() => onChange(page - 1)}
+          className={cn(base, 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+          <ChevronLeft size={16} />
+        </button>
+        {pageItems(page, totalPages).map((p, i) =>
+          p === '…' ? (
+            <span key={`gap-${i}`} className="px-1 text-muted-foreground">…</span>
+          ) : (
+            <button key={p} type="button" aria-current={p === page ? 'page' : undefined} onClick={() => onChange(p)}
+              className={cn(base, p === page
+                ? 'border-crimson bg-crimson font-semibold text-white'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+              {p}
+            </button>
+          ),
+        )}
+        <button type="button" aria-label="Berikutnya" disabled={page >= totalPages} onClick={() => onChange(page + 1)}
+          className={cn(base, 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+    </nav>
   )
 }
 

@@ -20,13 +20,13 @@ Panduan warna dan komponen ada di [THEME.md](THEME.md).
 
 | URL | Untuk siapa | Isi |
 |---|---|---|
-| `/pendaftaran` | Publik | Info event, kelas, biaya, login pelatih dojo, link ke juklak |
-| `/pendaftaran/juklak` | Publik | Ringkasan kategori/kelas, biaya, rekening (dari DB) + unduh Technical Handbook (PDF) |
-| `/pendaftaran/dojo` | Pelatih dojo | Tambah/ubah/hapus atlet, ubah kontak dojo, upload bukti transfer |
+| `/samurai-dream-cup-ii-2027` | Publik | Info event, kelas, biaya, login pelatih dojo, link ke juklak |
+| `/samurai-dream-cup-ii-2027/juklak` | Publik | Ringkasan kategori/kelas, biaya, rekening (dari DB) + unduh Technical Handbook (PDF) |
+| `/samurai-dream-cup-ii-2027/dojo` | Pelatih dojo | Tambah/ubah/hapus atlet, ubah kontak dojo, upload bukti transfer |
 | `/panitia/login`, `/panitia` | Panitia | Rekap semua dojo, filter, unduh Excel, tambah dojo, unggah Technical Handbook (PDF) |
 | `/panitia/dojo/[id]` | Panitia | Detail atlet dan bukti transfer satu dojo, ubah kontak, reset kode akses |
 
-Isi juklak (kategori, kelas, biaya) diambil dari database event, jadi otomatis ikut berubah saat master data diperbarui. File Technical Handbook (PDF) diunggah panitia lewat halaman `/panitia` (disimpan di tabel `event_documents`), lalu bisa diunduh publik di `/pendaftaran/juklak`.
+Isi juklak (kategori, kelas, biaya) diambil dari database event, jadi otomatis ikut berubah saat master data diperbarui. File Technical Handbook (PDF) diunggah panitia lewat halaman `/panitia` (disimpan di tabel `event_documents`), lalu bisa diunduh publik di `/samurai-dream-cup-ii-2027/juklak`.
 
 Frontend memanggil backend lewat path **`/api/...`**:
 
@@ -125,7 +125,7 @@ pnpm dev
 
 | Peran | URL | Login |
 |---|---|---|
-| Pelatih | http://localhost:3000/pendaftaran | Pilih **Lion Surabaya**, kode `DEMO-D02` |
+| Pelatih | http://localhost:3000/samurai-dream-cup-ii-2027 | Pilih **Lion Surabaya**, kode `DEMO-D02` |
 | Panitia | http://localhost:3000/panitia/login | `admin` / `passwordlokal123` |
 
 ### 5. Test backend
@@ -204,6 +204,22 @@ ADMIN_USERNAME=admin ADMIN_NAME="Panitia" ADMIN_PASSWORD='<minimal 12 karakter>'
 
 - `--registration-start` adalah waktu buka pendaftaran dalam UTC. `2026-12-15T01:00:00Z` sama dengan 15 Des 2026 pukul 08.00 WIB.
 - `--out` tidak boleh menunjuk file yang sudah ada. Simpan di luar folder repo.
+
+#### Uji deadline di staging (Early Bird → Normal, lalu tutup)
+
+Majukan deadline ke beberapa menit dari sekarang. Event dan data atlet tetap; hanya tanggalnya yang berubah. Nilai bisa ISO UTC atau relatif (`+30s`, `+5m`, `+2h`, `+1d`).
+
+```bash
+npm run db:seed-master -- --early-bird-end=+3m --registration-end=+6m --confirm-db=shidokan_staging
+```
+
+Buka dashboard dojo: sebelum menit ke-3 atlet baru dapat harga Early Bird, setelahnya Normal (tanpa kaos), dan setelah menit ke-6 dashboard hanya-baca. Selesai uji, **wajib** kembalikan ke tanggal resmi (1 Jan & 16 Jan 2027, 00.00 WIB):
+
+```bash
+npm run db:seed-master -- --restore-deadlines --confirm-db=shidokan_staging
+```
+
+Mengubah deadline event yang sudah ada ditolak di production. Kalau `registration-start` staging masih di masa depan, tambahkan `--registration-start=-1m` supaya pendaftaran langsung terbuka.
 
 ### 4. Jalankan backend
 

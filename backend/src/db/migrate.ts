@@ -22,6 +22,11 @@ const ADDITIVE_PATCHES = [
      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
      UNIQUE (event_id, kind)
    )`,
+  // Soft delete bukti transfer: pelatih "menghapus" = disembunyikan, file tetap tersimpan untuk panitia.
+  `ALTER TABLE payments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
+  // Nama atlet kini disimpan huruf kapital (lihat normalizeName); seragamkan data lama. Idempoten.
+  `UPDATE athletes SET full_name = upper(regexp_replace(btrim(full_name), '\\s+', ' ', 'g'))
+    WHERE full_name <> upper(regexp_replace(btrim(full_name), '\\s+', ' ', 'g'))`,
 ];
 
 /**

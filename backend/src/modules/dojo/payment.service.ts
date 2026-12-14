@@ -70,9 +70,12 @@ export class PaymentService {
   async remove(s: DojoSession, id: string) {
     return withTransaction(this.deps.pool, async (client) => {
       await this.lockOpen(client, s);
+      // Soft delete: file tidak pernah dibuang supaya panitia tetap punya jejak bila ada sengketa.
+      // COALESCE membuat retry (klik ganda) idempoten dan tidak menggeser waktu hapus pertama.
       const { rowCount } = await client.query(
-        `DELETE FROM payments WHERE id = $1 AND dojo_registration_id = $2`,
-        [id, s.dojo_registration_id],
+        `UPDATE payments SET deleted_at = COALESCE(deleted_at, $3), updated_at = NOW()
+          WHERE id = $1 AND dojo_registration_id = $2`,
+        [id, s.dojo_registration_id, await this.deps.clock.now(client)],
       );
       if (!rowCount) throw notFound("Bukti transfer tidak ditemukan");
       return { success: true };
@@ -81,7 +84,8 @@ export class PaymentService {
 
   async content(s: DojoSession, id: string) {
     const { rows } = await this.deps.pool.query(
-      `SELECT file_name, mime_type, file_data FROM payments WHERE id = $1 AND dojo_registration_id = $2`,
+      `SELECT file_name, mime_type, file_data FROM payments
+        WHERE id = $1 AND dojo_registration_id = $2 AND deleted_at IS NULL`,
       [id, s.dojo_registration_id],
     );
     if (!rows[0]) throw notFound("Bukti transfer tidak ditemukan");

@@ -64,9 +64,9 @@ describe("usia dan kelas", () => {
   it("total 46 kelas: 24 Kumite + 3 Kata + 19 Kickboxing", () => {
     expect([KUMITE.length, KATA.length, KICKBOXING.length]).toEqual([24, 3, 19]);
   });
-  it("Kickboxing 15+ kecuali kelas anak KB0 (6–15); Kumite & Kata mulai 6", () => {
+  it("Kickboxing 15+ kecuali kelas anak KB0 (-15 tahun); Kumite & Kata mulai 6", () => {
     const kb0 = KICKBOXING.find((r) => r[0] === "KB0")!;
-    expect([kb0[3], kb0[4]]).toEqual([6, 15]);
+    expect([kb0[3], kb0[4]]).toEqual([0, 15]);
     expect(Math.min(...KICKBOXING.filter((r) => r[0] !== "KB0").map((r) => r[3]))).toBe(15);
     expect(Math.min(...KUMITE.map((r) => r[3]))).toBe(6);
     expect(Math.min(...KATA.map((r) => r[3]))).toBe(6);

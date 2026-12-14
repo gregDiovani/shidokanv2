@@ -43,8 +43,8 @@ export const KATA: Row[] = [
 ];
 
 export const KICKBOXING: Row[] = [
-  // Kelas anak gabungan (putra/putri), umur sampai 15 tahun, -55 kg.
-  ["KB0", "-55", 0, 6, 15, null, 55],
+  // Kelas anak gabungan (putra/putri), "-15 tahun" (sampai 15 tahun, tanpa batas bawah), -55 kg.
+  ["KB0", "-55", 0, 0, 15, null, 55],
   ...weightClasses(1, 1, 15, 17, ["-55", "-60", "-65", "-70", "+70"], "KB"),
   ...weightClasses(6, 1, 18, null, ["-60", "-65", "-70", "-75", "-85", "+85"], "KB"),
   ...weightClasses(12, 2, 15, 17, ["-50", "-55", "+55"], "KB"),
@@ -62,6 +62,10 @@ export const PAYMENT_INSTRUCTIONS = [
   "Atas nama: Perkumpulan Shidokan Honbu Indonesia",
 ].join("\n");
 
+/** Deadline resmi (Technical Handbook), instant UTC eksklusif: 1 Jan 2027 & 16 Jan 2027 pukul 00.00 WIB. */
+export const OFFICIAL_EARLY_BIRD_END = "2026-12-31T17:00:00Z";
+export const OFFICIAL_REGISTRATION_END = "2027-01-15T17:00:00Z";
+
 export interface EventSeedOptions {
   slug?: string;
   registrationStart: string;
@@ -77,7 +81,7 @@ export async function seedEventMaster(client: PoolClient, o: EventSeedOptions): 
                          age_reference_date, payment_instructions, is_active)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE)`,
     [eventId, "Samurai Dream Cup II 2027", o.slug ?? "samurai-dream-cup-ii-2027", "2027-01-24",
-      o.registrationStart, o.registrationEnd ?? "2027-01-15T17:00:00Z", o.earlyBirdEnd ?? "2026-12-31T17:00:00Z",
+      o.registrationStart, o.registrationEnd ?? OFFICIAL_REGISTRATION_END, o.earlyBirdEnd ?? OFFICIAL_EARLY_BIRD_END,
       "2026-12-31", PAYMENT_INSTRUCTIONS],
   );
   const groups: [string, string, Row[]][] = [["KUMITE", "Kumite", KUMITE], ["KATA", "Kata", KATA], ["KICKBOXING", "Kickboxing", KICKBOXING]];

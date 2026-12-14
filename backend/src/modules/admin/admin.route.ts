@@ -60,7 +60,7 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
                 WHERE a.dojo_registration_id = dr.id)::int AS disciplines,
               (SELECT coalesce(sum(p.price),0) FROM athletes a JOIN event_pricing_packages p ON p.id = a.pricing_package_id
                 WHERE a.dojo_registration_id = dr.id)::bigint AS registration_fee,
-              (SELECT count(*) FROM payments pm WHERE pm.dojo_registration_id = dr.id)::int AS receipts
+              (SELECT count(*) FROM payments pm WHERE pm.dojo_registration_id = dr.id AND pm.deleted_at IS NULL)::int AS receipts
          FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
         WHERE dr.event_id = $1
           AND ($2::uuid IS NULL OR d.id = $2)
@@ -68,7 +68,7 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
                 WHERE a.dojo_registration_id = dr.id AND ac.event_category_id = $3))
           AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id
                 WHERE a.dojo_registration_id = dr.id AND ac.event_class_id = $4))
-          AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM payments pm WHERE pm.dojo_registration_id = dr.id) = $5)
+          AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM payments pm WHERE pm.dojo_registration_id = dr.id AND pm.deleted_at IS NULL) = $5)
         ORDER BY d.name`,
       [id, q.dojo_id ?? null, q.category_id ?? null, q.class_id ?? null,
         q.has_receipts === undefined ? null : q.has_receipts === "true"],
@@ -78,7 +78,7 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
 
   app.get("/dojo-registrations/:id", { schema: { params: idParam } }, async (req) => {
     const { id } = req.params as { id: string };
-    const roster = await loadRoster(deps.pool, id, await deps.clock.now());
+    const roster = await loadRoster(deps.pool, id, await deps.clock.now(), { includeDeletedReceipts: true });
     if (!roster) throw notFound();
     return roster;
   });

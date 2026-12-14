@@ -27,6 +27,13 @@ export function formatDeadline(value: string, lang: Lang): string {
   return `${text} WIB`
 }
 
+/** Tanggal deadline singkat dalam WIB, mis. "31 Des 2026" (seperti di juklak). */
+export function formatShortDeadline(value: string, lang: Lang): string {
+  return new Date(value).toLocaleDateString(locale(lang), {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta',
+  })
+}
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
@@ -95,6 +102,8 @@ export function genderLabel(g: Gender, lang: Lang): string {
 
 export function ageRangeLabel(min: number, max: number | null, lang: Lang): string {
   if (max === null) return lang === 'id' ? `${min}+ tahun` : `${min}+ yrs`
+  // min_age 0 = tanpa batas bawah, ditulis seperti kelas berat: "-15 tahun" (sampai 15 tahun).
+  if (min === 0) return lang === 'id' ? `-${max} tahun` : `up to ${max} yrs`
   return lang === 'id' ? `${min}–${max} tahun` : `${min}–${max} yrs`
 }
 
@@ -106,6 +115,11 @@ export function pricingTypeLabel(t: PricingType, lang: Lang): string {
 export function classLabel(k: EventClass, lang: Lang): string {
   const weight = k.name === 'Open' || /^[-+]\d/.test(k.name) ? `${k.name}${k.name === 'Open' ? '' : ' kg'}` : k.name
   return `${k.code} · ${genderLabel(k.gender, lang)} ${ageRangeLabel(k.min_age, k.max_age, lang)} · ${weight}`
+}
+
+/** Label berat kelas singkat untuk pill: "-60" -> "−60 kg", "Open" tetap. */
+export function weightLabel(name: string): string {
+  return /^[-+]\d/.test(name) ? `${name.replace(/^-/, '−')} kg` : name
 }
 
 export function periodLabel(p: Period, lang: Lang): { text: string; tone: 'open' | 'closed' } {

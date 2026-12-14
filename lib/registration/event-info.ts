@@ -2,10 +2,13 @@
 // Sengaja statis (tidak memanggil backend) supaya beranda tetap tampil walau API mati.
 // Sumber: Technical Handbook Samurai Dream Cup II 2027 + backend/src/db/master-data.ts. Ubah keduanya bersamaan.
 
+/** Rute portal pendaftaran; harus sama dengan nama folder di app/. /pendaftaran diarahkan ke sini (next.config.mjs). */
+export const REGISTRATION_PATH = '/samurai-dream-cup-ii-2027'
+
 export const TOURNAMENT = {
   name: 'Samurai Dream Cup II',
   year: '2027',
-  href: '/pendaftaran',
+  href: REGISTRATION_PATH,
   eventDate: { id: 'Minggu, 24 Januari 2027', en: 'Sunday, 24 January 2027' },
   venue: 'Trans Icon Mall Surabaya',
   venueAddress: 'Jl. Ahmad Yani No. 260, Siwalankerto, Wonocolo, Surabaya',

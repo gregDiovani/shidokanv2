@@ -1,12 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, CalendarDays, Download, FileText } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
+import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import { api, API_BASE, EVENT_SLUG, errorMessage, type EventClass, type PublicEvent } from '@/lib/registration/api'
-import { ageRangeLabel, formatDate, formatDeadline, genderLabel, pricingTypeLabel, rupiah, PRICING_TYPE } from '@/lib/registration/format'
+import { ageRangeLabel, formatDate, formatDeadline, genderLabel } from '@/lib/registration/format'
 import { Btn, Eyebrow, LoadingScreen, Notice } from '@/components/registration/ui'
+import FeeTable from '@/components/registration/FeeTable'
 
 const kelasLabel = (k: EventClass) =>
   k.name === 'Open' ? 'Open' : /^[-+]\d/.test(k.name) ? `${k.name} kg` : k.name
@@ -22,17 +24,6 @@ export default function JuklakBody() {
       .then(setEvent)
       .catch((err) => setError(errorMessage(err)))
   }, [])
-
-  // Biaya per jumlah kategori: { count: { [pricingType]: price } }.
-  const feeByCount = useMemo(() => {
-    const map = new Map<number, Record<number, number>>()
-    for (const p of event?.packages ?? []) {
-      const row = map.get(p.category_count) ?? {}
-      row[p.pricing_type] = p.price
-      map.set(p.category_count, row)
-    }
-    return [...map.entries()].sort((a, b) => a[0] - b[0])
-  }, [event])
 
   if (error && !event) {
     return (
@@ -53,7 +44,7 @@ export default function JuklakBody() {
           <div className="absolute -top-40 left-1/2 h-[28rem] w-[60rem] -translate-x-1/2 rounded-full bg-crimson/10 blur-3xl" />
         </div>
         <div className="mx-auto max-w-5xl px-4 pb-10 pt-32 sm:px-6 lg:px-8 lg:pt-36">
-          <Link href="/pendaftaran" className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <Link href={REGISTRATION_PATH} className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
             <ArrowLeft size={14} /> {tr('Kembali ke pendaftaran', 'Back to registration')}
           </Link>
           <Eyebrow>{event.name}</Eyebrow>
@@ -100,29 +91,7 @@ export default function JuklakBody() {
         {/* Biaya */}
         <div>
           <h2 className="mb-4 font-display text-2xl font-bold uppercase">{tr('Biaya Pendaftaran', 'Registration Fees')}</h2>
-          <div className="overflow-x-auto rounded-lg border bg-card">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left font-display text-xs uppercase tracking-wider text-muted-foreground">
-                  <th className="px-4 py-3">{tr('Jumlah kategori', 'Categories')}</th>
-                  <th className="px-4 py-3 text-right">{pricingTypeLabel(PRICING_TYPE.EARLY_BIRD, lang)}</th>
-                  <th className="px-4 py-3 text-right">{pricingTypeLabel(PRICING_TYPE.NORMAL, lang)}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {feeByCount.map(([count, prices]) => (
-                  <tr key={count} className="border-t">
-                    <td className="px-4 py-3">{count} {tr('kategori', count > 1 ? 'categories' : 'category')}</td>
-                    <td className="px-4 py-3 text-right tabular-nums text-crimson">{prices[PRICING_TYPE.EARLY_BIRD] != null ? rupiah(prices[PRICING_TYPE.EARLY_BIRD]) : '—'}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{prices[PRICING_TYPE.NORMAL] != null ? rupiah(prices[PRICING_TYPE.NORMAL]) : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {tr('Biaya dihitung per kategori yang diikuti. Harga Early Bird termasuk kaos.', 'Fees are per category entered. Early Bird pricing includes a T-shirt.')}
-          </p>
+          <FeeTable packages={event.packages} period={event.period} earlyBirdEnd={event.early_bird_end} title={false} />
         </div>
 
         {/* Kategori & kelas */}

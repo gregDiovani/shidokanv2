@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { athleteBody, DECL, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
+import ExcelJS from "exceljs";
+import { athleteBody, DECL, loginAdmin, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
 
 let h: Harness;
 beforeAll(async () => { h = await setupHarness(); });
@@ -142,6 +143,40 @@ describe("bukti transfer & pernyataan", () => {
     expect(r.statusCode).toBe(201);
     // Upload tidak menyentuh pernyataan.
     expect((await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [reg])).rows[0].declarations_accepted_at).toBeNull();
+  });
+
+  it("hapus bukti = soft delete: hilang di pelatih, tetap ada di panitia, tidak dihitung", async () => {
+    const a = await loginDojo(h);
+    const reg = h.dojo1.registrationId;
+    const id = randomUUID();
+    const up = uploadBody({ id });
+    expect((await a.inject("POST", "/dojo/payments", up.payload, up.headers)).statusCode).toBe(201);
+
+    expect((await a.inject("DELETE", `/dojo/payments/${id}`)).statusCode).toBe(200);
+    // Klik ganda tetap sukses dan waktu hapus pertama tidak bergeser.
+    const first = (await h.pool.query(`SELECT deleted_at FROM payments WHERE id = $1`, [id])).rows[0].deleted_at;
+    expect(first).not.toBeNull();
+    expect((await a.inject("DELETE", `/dojo/payments/${id}`)).statusCode).toBe(200);
+    expect((await h.pool.query(`SELECT deleted_at FROM payments WHERE id = $1`, [id])).rows[0].deleted_at).toEqual(first);
+
+    // File tidak dibuang dari database.
+    expect(await count(`SELECT count(*) AS n FROM payments WHERE id = $1 AND file_data IS NOT NULL`, [id])).toBe(1);
+    // Pelatih: tidak terlihat dan tidak bisa diunduh.
+    const dash = (await a.inject("GET", "/dojo/dashboard")).json();
+    expect(dash.receipts.some((r: any) => r.id === id)).toBe(false);
+    expect((await a.inject("GET", `/dojo/payments/${id}/content`)).statusCode).toBe(404);
+
+    // Panitia: terlihat dengan deleted_at, masih bisa diunduh, tapi tidak dihitung sebagai bukti.
+    const admin = await loginAdmin(h);
+    const detail = (await admin.inject("GET", `/admin/dojo-registrations/${reg}`)).json();
+    expect(detail.receipts.find((r: any) => r.id === id)?.deleted_at).toBeTruthy();
+    expect((await admin.inject("GET", `/admin/payments/${id}/content`)).statusCode).toBe(200);
+    const live = await count(
+      `SELECT count(*) AS n FROM payments WHERE dojo_registration_id = $1 AND deleted_at IS NULL`, [reg],
+    );
+    const row = (await admin.inject("GET", `/admin/events/${h.eventId}/dojos`)).json().dojos
+      .find((d: any) => d.dojo_registration_id === reg);
+    expect(row.receipts).toBe(live);
   });
 
   it("pernyataan: kotak sendiri, wajib ketiganya, mencatat waktu server", async () => {
@@ -297,5 +332,21 @@ describe("edit, upgrade, dan konkurensi", () => {
     const b = await loginDojo(h, h.dojo2);
     expect((await b.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 50, declarations: DECL })).statusCode).toBe(404);
     expect((await b.inject("GET", "/dojo/dashboard")).json().athletes.some((x: any) => x.id === budi.id)).toBe(false);
+  });
+
+  it("Excel panitia: sheet pertama Daftar Peserta, sheet lain tetap ada; pelatih ditolak", async () => {
+    const a = await loginDojo(h);
+    const budi = await createBudi(a);
+    const url = `/admin/events/${h.eventId}/report.xlsx`;
+    const res = await (await loginAdmin(h)).inject("GET", url);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("spreadsheetml");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.rawPayload);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Daftar Peserta", "Atlet", "Kelas", "Dojo"]);
+    const names: unknown[] = [];
+    wb.getWorksheet("Daftar Peserta")!.eachRow((r) => names.push(r.getCell(2).value));
+    expect(names).toContain(budi.full_name);
+    expect([401, 403]).toContain((await a.inject("GET", url)).statusCode);
   });
 });

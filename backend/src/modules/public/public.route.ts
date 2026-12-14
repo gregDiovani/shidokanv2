@@ -25,7 +25,10 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
         `SELECT k.id, k.event_category_id, k.code, k.name, k.gender, k.min_age, k.max_age, k.min_weight, k.max_weight
            FROM event_classes k JOIN event_categories c ON c.id = k.event_category_id
           WHERE c.event_id = $1 AND k.is_active AND c.is_active
-          ORDER BY k.created_at, k.code`,
+          -- Urutan nomor alami (KB0, KB1, KB2, ... KB18; 1..24), bukan urutan teks (KB1, KB10, KB11, ...).
+          ORDER BY regexp_replace(k.code, '[0-9]+$', ''),
+                   NULLIF(substring(k.code FROM '[0-9]+$'), '')::int NULLS LAST,
+                   k.code`,
         [event.id],
       ),
       deps.pool.query(
