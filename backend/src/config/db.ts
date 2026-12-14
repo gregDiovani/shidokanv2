@@ -8,13 +8,22 @@ types.setTypeParser(20, (v) => Number(v));
 types.setTypeParser(1700, (v) => Number(v));
 
 export function createPool(connectionString: string): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     // Setiap koneksi wajib UTC agar NOW()/TIMESTAMPTZ konsisten dengan backend.
     options: "-c TimeZone=UTC",
     max: 10,
     connectionTimeoutMillis: 5000,
+    // Koneksi yang mati diam-diam (mis. jaringan pod putus) terdeteksi lebih cepat.
+    keepAlive: true,
   });
+  // Koneksi idle yang terputus (Postgres restart/failover) memancarkan 'error' di pool.
+  // Tanpa listener, Node menganggapnya error tak tertangani dan seluruh backend mati.
+  // Pool sudah membuang koneksi itu sendiri; request berikutnya membuka koneksi baru.
+  pool.on("error", (err) => {
+    console.error("Postgres: koneksi idle terputus:", err.message);
+  });
+  return pool;
 }
 
 /** Menjalankan fn di dalam satu transaksi; rollback bila ada error apa pun. */
