@@ -154,7 +154,7 @@ Test memakai PostgreSQL embedded, jadi tidak perlu database atau Redis yang seda
 
 > ⚠️ **Push ke branch `master` otomatis deploy frontend ke VPS** lewat [.github/workflows/ci.yml](.github/workflows/ci.yml). Uji dulu di staging sebelum merge ke `master`.
 
-Repo ini belum punya Dockerfile atau docker-compose untuk backend. Langkah di bawah menjalankan backend langsung dengan Node di server (Linux).
+Langkah di bawah menjalankan backend langsung dengan Node + pm2. Kalau server memakai Docker, lihat [Backend dengan Docker](#backend-dengan-docker) di bagian bawah.
 
 ### 1. Siapkan server
 
@@ -267,3 +267,58 @@ Langkahnya sama dengan staging, dengan perbedaan berikut:
 - Simpan file `--out` di tempat aman, bagikan kode ke pelatih, lalu hapus file tersebut
 
 Master harga dan deadline otomatis terkunci begitu pendaftaran dibuka. Pastikan `master-data.ts` sudah final sebelum `seed-master` dijalankan di production.
+
+### Backend dengan Docker
+
+Image backend dibuat dari [backend/Dockerfile](backend/Dockerfile) (Node 22, jalan sebagai user non-root, `TZ=UTC`, port 4000, ada healthcheck `/health`). Konfigurasi diberikan lewat environment Compose; file `.env` tidak ikut ke image.
+
+Tambahkan service ini ke `docker-compose.yml` di server (di samping `web-shidokan`):
+
+```yaml
+  backend-shidokan:
+    build: ./shidokan/backend
+    restart: unless-stopped
+    env_file: ./shidokan-backend.env        # simpan di luar repo, jangan di-commit
+    ports:
+      - "127.0.0.1:4000:4000"               # hanya bisa diakses Nginx di host, tidak terbuka ke internet
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # bila Postgres/Redis jalan langsung di host
+```
+
+Isi `shidokan-backend.env` (production):
+
+```env
+NODE_ENV=production
+APP_ENV=production
+DATABASE_URL=postgres://shidokan:<password>@host.docker.internal:5432/shidokan_prod
+REDIS_URL=redis://host.docker.internal:6379/0
+APP_ORIGINS=https://<domain-production>
+CHAOS_ENABLED=false
+```
+
+Kalau Postgres/Redis juga berupa service di Compose yang sama, pakai nama service-nya sebagai host (misalnya `@postgres:5432`) dan hapus `extra_hosts`. Postgres di host harus menerima koneksi dari jaringan Docker (`listen_addresses` dan `pg_hba.conf`).
+
+Script database dijalankan dari image yang sama:
+
+```bash
+cd /srv/app
+docker compose build backend-shidokan
+
+# Backup dulu, lalu migrasi (aman diulang)
+pg_dump -Fc shidokan_prod > ~/backup/shidokan_prod_$(date +%F_%H%M).dump
+docker compose run --rm backend-shidokan node dist/scripts/migrate.js --confirm-db=shidokan_prod
+
+# Sekali saja saat pertama: event, dojo, akun panitia
+docker compose run --rm backend-shidokan node dist/scripts/seed-master.js --registration-start=<ISO UTC> --confirm-db=shidokan_prod
+docker compose run --rm -v ~/rahasia:/out backend-shidokan node dist/scripts/seed-dojos.js --out=/out/kode-akses.csv --confirm-db=shidokan_prod
+docker compose run --rm -e ADMIN_USERNAME=admin -e ADMIN_NAME="Panitia" -e ADMIN_PASSWORD='<min 12 karakter>' -e ADMIN_ROLE=2 \
+  backend-shidokan node dist/scripts/create-admin.js --confirm-db=shidokan_prod
+
+# Jalankan / perbarui
+docker compose up -d backend-shidokan
+curl http://127.0.0.1:4000/health    # harus "app_env":"production" dan database shidokan_prod
+```
+
+Folder `~/rahasia` harus bisa ditulis oleh user di dalam container (uid 1000). Perubahan `env_file` berlaku setelah `docker compose up -d` (container dibuat ulang), tidak perlu `pm2 delete` seperti cara manual.
+
+CI hanya me-rebuild `web-shidokan`. Backend tetap di-update manual dengan langkah di atas, supaya migrasi dan backup selalu dijalankan dengan sadar.
