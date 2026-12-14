@@ -27,7 +27,11 @@ warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mGAGAL: %s\033[0m\n' "$*" >&2; exit 1; }
 psql_admin() { k exec deploy/postgres -- psql -U postgres -tAc "$1"; }
 in_backend() { k exec "deploy/$APP" -- "$@"; }
-confirm() { read -r -p "$1 [ketik ya]: " a; [[ $a == ya ]] || die "dibatalkan"; }
+# Tanpa terminal (CI) tidak ada yang bisa menjawab: anggap "tidak" supaya deploy berhenti aman.
+confirm() {
+  [[ -t 0 ]] || die "$1 (butuh konfirmasi manual; jalankan script ini langsung di VPS)"
+  read -r -p "$1 [ketik ya]: " a; [[ $a == ya ]] || die "dibatalkan"
+}
 
 health() {
   local out
@@ -79,6 +83,7 @@ migrate() {
 }
 
 cmd_deploy() {
+  k get secret "$APP-env" >/dev/null 2>&1 || die "secret $APP-env belum ada; jalankan dulu: $0 setup"
   info "Ambil kode terbaru"
   git -C "$REPO_DIR" pull --ff-only
   git -C "$REPO_DIR" log -1 --oneline
