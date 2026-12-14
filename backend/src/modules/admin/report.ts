@@ -8,7 +8,11 @@ const wib = (d: Date | null) =>
 const tierName = (t: number) => (t === 1 ? "Early Bird" : "Normal");
 const genderName = (g: number) => (g === 1 ? "Putra" : g === 2 ? "Putri" : "Campuran");
 
-export async function buildEventReport(pool: Pool, eventId: string): Promise<Buffer> {
+/** dojoRegistrationId: hanya satu dojo (Excel dari halaman detail dojo); kosong = seluruh event. */
+export async function buildEventReport(
+  pool: Pool, eventId: string, opts: { dojoRegistrationId?: string } = {},
+): Promise<Buffer> {
+  const only = opts.dojoRegistrationId ?? null;
   const athletes = await pool.query(
     `SELECT d.name AS dojo, d.city, a.id, a.full_name, a.birth_date, a.gender, a.weight, a.kta_number, a.tshirt_size,
             p.pricing_type, p.category_count, p.price, p.includes_tshirt, a.created_at,
@@ -20,10 +24,10 @@ export async function buildEventReport(pool: Pool, eventId: string): Promise<Buf
        LEFT JOIN athlete_categories ac ON ac.athlete_id = a.id
        LEFT JOIN event_categories c ON c.id = ac.event_category_id
        LEFT JOIN event_classes k ON k.id = ac.event_class_id
-      WHERE a.event_id = $1
+      WHERE a.event_id = $1 AND ($2::uuid IS NULL OR a.dojo_registration_id = $2)
       GROUP BY d.name, d.city, a.id, p.id
       ORDER BY d.name, a.full_name`,
-    [eventId],
+    [eventId, only],
   );
   const classRows = await pool.query(
     `SELECT c.name AS discipline, k.code AS class_code, k.name AS class_name, k.gender, d.name AS dojo,
@@ -34,9 +38,9 @@ export async function buildEventReport(pool: Pool, eventId: string): Promise<Buf
        JOIN event_classes k ON k.id = ac.event_class_id
        JOIN dojo_registrations dr ON dr.id = a.dojo_registration_id
        JOIN dojos d ON d.id = dr.dojo_id
-      WHERE a.event_id = $1
+      WHERE a.event_id = $1 AND ($2::uuid IS NULL OR a.dojo_registration_id = $2)
       ORDER BY c.code, k.created_at, k.code, a.full_name`,
-    [eventId],
+    [eventId, only],
   );
   const dojos = await pool.query(
     `SELECT d.dojo_code, d.name, d.city, d.coach_name, d.phone, d.email, dr.declarations_accepted_at,
@@ -45,13 +49,13 @@ export async function buildEventReport(pool: Pool, eventId: string): Promise<Buf
               WHERE a.dojo_registration_id = dr.id)::bigint AS registration_fee,
             (SELECT count(*) FROM payments pm WHERE pm.dojo_registration_id = dr.id AND pm.deleted_at IS NULL)::int AS receipts
        FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
-      WHERE dr.event_id = $1 ORDER BY d.name`,
-    [eventId],
+      WHERE dr.event_id = $1 AND ($2::uuid IS NULL OR dr.id = $2) ORDER BY d.name`,
+    [eventId, only],
   );
 
   const wb = new ExcelJS.Workbook();
   // Sheet pertama = yang terbuka saat file dibuka: daftar peserta siap cetak untuk timbang badan.
-  await addWeighInSheet(wb, pool, eventId);
+  await addWeighInSheet(wb, pool, eventId, only);
   const s1 = wb.addWorksheet("Atlet");
   s1.columns = [
     { header: "Dojo", key: "dojo", width: 28 }, { header: "Kota", key: "city", width: 16 },
@@ -87,7 +91,12 @@ export async function buildEventReport(pool: Pool, eventId: string): Promise<Buf
     { header: "Pernyataan disetujui (WIB)", key: "declarations_accepted_at", width: 24 },
   ];
   for (const d of dojos.rows) s3.addRow({ ...d, declarations_accepted_at: wib(d.declarations_accepted_at) });
-  for (const s of [s1, s2, s3]) s.getRow(1).font = { bold: true };
+  for (const s of [s1, s2, s3]) {
+    s.getRow(1).font = { bold: true };
+    // Panah filter Excel di header (mis. saring kolom Dojo) + header tetap terlihat saat scroll.
+    s.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: s.columnCount } };
+    s.views = [{ state: "frozen", ySplit: 1 }];
+  }
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -100,7 +109,7 @@ const weightClassLabel = (name: string) => (/^[-+]\d/.test(name) ? `${name.repla
  * Atlet multi-disiplin cukup ditimbang sekali; "Batas maks" = batas atas kelas berat terkecil yang diikuti.
  * Kelas berat lebih tinggi boleh, jadi hanya batas atas yang dicek. Penyesuaian kelas dilakukan panitia di sistem.
  */
-async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string) {
+async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string, only: string | null) {
   const ev = await pool.query(`SELECT name, age_reference_date FROM events WHERE id = $1`, [eventId]);
   const { rows } = await pool.query(
     `SELECT d.name AS dojo, d.city, a.full_name, a.birth_date, a.gender, a.weight,
@@ -112,10 +121,10 @@ async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string
        JOIN athlete_categories ac ON ac.athlete_id = a.id
        JOIN event_categories c ON c.id = ac.event_category_id
        JOIN event_classes k ON k.id = ac.event_class_id
-      WHERE a.event_id = $1
+      WHERE a.event_id = $1 AND ($2::uuid IS NULL OR a.dojo_registration_id = $2)
       GROUP BY d.name, d.city, a.id
       ORDER BY d.name, a.full_name`,
-    [eventId],
+    [eventId, only],
   );
 
   const s = wb.addWorksheet("Daftar Peserta", {

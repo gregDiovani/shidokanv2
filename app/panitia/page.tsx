@@ -18,6 +18,8 @@ export default function PanitiaPage() {
   )
 }
 
+type SortKey = 'athletes' | 'disciplines' | 'fee' | 'name'
+
 function PanitiaDashboard() {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
@@ -28,6 +30,9 @@ function PanitiaDashboard() {
   const [error, setError] = useState('')
   const [filters, setFilters] = useState({ category_id: '', class_id: '', has_receipts: '' })
   const [adding, setAdding] = useState(false)
+  // Cari & urutkan di browser: jumlah dojo kecil, tidak perlu bolak-balik ke server.
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState<SortKey>('athletes')
 
   const reloadEvent = useCallback(() => {
     api<PublicEvent>(`/events/${EVENT_SLUG}`).then(setEvent).catch((err) => setError(errorMessage(err)))
@@ -53,7 +58,23 @@ function PanitiaDashboard() {
     load()
   }, [load])
 
-  const totals = useMemo(() => (rows ?? []).reduce(
+  const visibleRows = useMemo(() => {
+    if (!rows) return null
+    const q = search.trim().toLowerCase()
+    const found = q
+      ? rows.filter((r) => [r.name, r.dojo_code, r.city, r.coach_name].some((v) => (v ?? '').toLowerCase().includes(q)))
+      : rows
+    const byName = (a: AdminDojoRow, b: AdminDojoRow) => a.name.localeCompare(b.name, 'id')
+    const metric: Record<SortKey, (r: AdminDojoRow) => number> = {
+      athletes: (r) => r.athletes,
+      disciplines: (r) => r.disciplines,
+      fee: (r) => Number(r.registration_fee),
+      name: () => 0,
+    }
+    return [...found].sort((a, b) => metric[sort](b) - metric[sort](a) || byName(a, b))
+  }, [rows, search, sort])
+
+  const totals = useMemo(() => (visibleRows ?? []).reduce(
     (acc, r) => ({
       athletes: acc.athletes + r.athletes,
       disciplines: acc.disciplines + r.disciplines,
@@ -61,7 +82,7 @@ function PanitiaDashboard() {
       withReceipts: acc.withReceipts + (r.receipts > 0 ? 1 : 0),
     }),
     { athletes: 0, disciplines: 0, fee: 0, withReceipts: 0 },
-  ), [rows])
+  ), [visibleRows])
 
   const classOptions = event?.categories.find((c) => c.id === filters.category_id)?.classes ?? []
 
@@ -92,7 +113,7 @@ function PanitiaDashboard() {
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Dojo" value={rows?.length ?? '—'} />
+        <Stat label="Dojo" value={visibleRows?.length ?? '—'} />
         <Stat label={tr('Atlet', 'Athletes')} value={totals.athletes} />
         <Stat label={tr('Total biaya', 'Total fee')} value={rupiah(totals.fee)} />
         <Stat label={tr('Dojo dengan bukti', 'Dojos with receipts')} value={totals.withReceipts} />
@@ -137,14 +158,32 @@ function PanitiaDashboard() {
             <option value="false">{tr('Belum upload', 'Not uploaded')}</option>
           </select>
         </Field>
+        <Field label={tr('Cari dojo', 'Search dojo')} htmlFor="f-search" className="sm:col-span-2">
+          <input
+            id="f-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={tr('Nama dojo, kode, kota, atau pelatih', 'Dojo name, code, city or coach')}
+            className={inputClass}
+          />
+        </Field>
+        <Field label={tr('Urutkan', 'Sort by')} htmlFor="f-sort">
+          <select id="f-sort" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className={inputClass}>
+            <option value="athletes">{tr('Atlet terbanyak', 'Most athletes')}</option>
+            <option value="disciplines">{tr('Disiplin terbanyak', 'Most disciplines')}</option>
+            <option value="fee">{tr('Biaya terbesar', 'Highest fee')}</option>
+            <option value="name">{tr('Nama dojo (A–Z)', 'Dojo name (A–Z)')}</option>
+          </select>
+        </Field>
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
 
       {/* Tabel dojo */}
-      {rows === null ? (
+      {visibleRows === null ? (
         <LoadingScreen label={tr('Memuat dojo…', 'Loading dojos…')} />
-      ) : rows.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
           {tr('Tidak ada dojo yang cocok.', 'No matching dojos.')}
         </div>
@@ -153,6 +192,7 @@ function PanitiaDashboard() {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left font-display text-xs uppercase tracking-wider text-muted-foreground">
+                <th className="w-12 py-3 pl-5 pr-0 text-right">#</th>
                 <th className="px-5 py-3">Dojo</th>
                 <th className="px-5 py-3">{tr('Pelatih', 'Coach')}</th>
                 <th className="px-5 py-3 text-right">{tr('Atlet', 'Athl.')}</th>
@@ -163,8 +203,9 @@ function PanitiaDashboard() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {visibleRows.map((r, i) => (
                 <tr key={r.dojo_registration_id} className="border-t transition-colors hover:bg-muted/50">
+                  <td className="py-3 pl-5 pr-0 text-right tabular-nums text-muted-foreground">{i + 1}</td>
                   <td className="px-5 py-3">
                     <p className="font-semibold">{r.name}</p>
                     <p className="text-xs text-muted-foreground">{r.dojo_code} · {r.city}{!r.access_enabled && ` · ${tr('akses nonaktif', 'access disabled')}`}</p>

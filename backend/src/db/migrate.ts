@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Pool } from "pg";
-import { withTransaction } from "../config/db";
 
 export const MIGRATIONS_DIR = path.resolve(__dirname, "../../migrations");
 
@@ -34,12 +33,29 @@ const ADDITIVE_PATCHES = [
  * Setelah itu patch aditif idempoten tetap dijalankan agar database lama ikut diperbarui.
  */
 export async function runMigrations(pool: Pool): Promise<"applied" | "skipped"> {
-  const { rows } = await pool.query(`SELECT to_regclass('public.events') IS NOT NULL AS exists`);
-  const existed = rows[0].exists as boolean;
-  if (!existed) {
-    const sql = readFileSync(path.join(MIGRATIONS_DIR, "001_init.sql"), "utf8");
-    await withTransaction(pool, (client) => client.query(sql));
+  // Beberapa pod bisa start bersamaan (initContainer tiap replika). Advisory lock membuat
+  // migrasi berjalan bergiliran; pod berikutnya menunggu lalu mendapati skema sudah lengkap.
+  const lock = await pool.connect();
+  try {
+    await lock.query(`SELECT pg_advisory_lock(hashtext('shidokan:migrate'))`);
+    const { rows } = await lock.query(`SELECT to_regclass('public.events') IS NOT NULL AS exists`);
+    const existed = rows[0].exists as boolean;
+    if (!existed) {
+      const sql = readFileSync(path.join(MIGRATIONS_DIR, "001_init.sql"), "utf8");
+      await lock.query("BEGIN");
+      try {
+        await lock.query(sql);
+        await lock.query("COMMIT");
+      } catch (err) {
+        await lock.query("ROLLBACK");
+        throw err;
+      }
+    }
+    for (const patch of ADDITIVE_PATCHES) await lock.query(patch);
+    return existed ? "skipped" : "applied";
+  } finally {
+    // Lock sesi ikut lepas bila koneksi putus; unlock eksplisit untuk jalur normal.
+    await lock.query(`SELECT pg_advisory_unlock(hashtext('shidokan:migrate'))`).catch(() => {});
+    lock.release();
   }
-  for (const patch of ADDITIVE_PATCHES) await pool.query(patch);
-  return existed ? "skipped" : "applied";
 }

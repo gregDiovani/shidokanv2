@@ -170,14 +170,35 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     });
   });
 
-  app.get("/events/:id/report.xlsx", { schema: { params: idParam } }, async (req, reply) => {
+  app.get("/events/:id/report.xlsx", {
+    schema: {
+      params: idParam,
+      querystring: {
+        type: "object", additionalProperties: false,
+        properties: { dojo_registration_id: uuid },
+      },
+    },
+  }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    const { dojo_registration_id: only } = req.query as { dojo_registration_id?: string };
     const ev = await deps.pool.query(`SELECT slug FROM events WHERE id = $1`, [id]);
     if (!ev.rows[0]) throw notFound();
-    const buf = await buildEventReport(deps.pool, id);
+    let suffix = "pendaftaran";
+    if (only) {
+      // Excel satu dojo (dari halaman detail dojo). Dojo harus milik event ini.
+      const dr = await deps.pool.query(
+        `SELECT d.dojo_code FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
+          WHERE dr.id = $1 AND dr.event_id = $2`,
+        [only, id],
+      );
+      if (!dr.rows[0]) throw notFound("Dojo tidak terdaftar di event ini");
+      // Kode dojo dipakai di nama file: cukup huruf, angka, dan strip.
+      suffix = String(dr.rows[0].dojo_code).replace(/[^A-Za-z0-9-]+/g, "-");
+    }
+    const buf = await buildEventReport(deps.pool, id, { dojoRegistrationId: only });
     return reply
       .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-      .header("Content-Disposition", `attachment; filename="${ev.rows[0].slug}-pendaftaran.xlsx"`)
+      .header("Content-Disposition", `attachment; filename="${ev.rows[0].slug}-${suffix}.xlsx"`)
       .send(buf);
   });
 

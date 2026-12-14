@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
-import { athleteBody, DECL, loginAdmin, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
+import { athleteBody, createTestDatabase, DECL, loginAdmin, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
+import { createPool } from "../../src/config/db";
+import { runMigrations } from "../../src/db/migrate";
 
 let h: Harness;
 beforeAll(async () => { h = await setupHarness(); });
@@ -376,5 +378,58 @@ describe("edit, upgrade, dan konkurensi", () => {
     wb.getWorksheet("Daftar Peserta")!.eachRow((r) => names.push(r.getCell(2).value));
     expect(names).toContain(budi.full_name);
     expect([401, 403]).toContain((await a.inject("GET", url)).statusCode);
+  });
+
+  it("Excel per dojo: hanya atlet dojo itu, sheet punya filter Excel; dojo asing 404", async () => {
+    const budi = await createBudi(await loginDojo(h));
+    const musashi = await loginDojo(h, h.dojo2);
+    const other = (await musashi.inject("POST", "/dojo/athletes", athleteBody(h, { full_name: `Sato ${randomUUID().slice(0, 4)}` }))).json().athlete;
+    const admin = await loginAdmin(h);
+    const base = `/admin/events/${h.eventId}/report.xlsx`;
+
+    const res = await admin.inject("GET", `${base}?dojo_registration_id=${h.dojo1.registrationId}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-disposition"]).toContain("-D01.xlsx");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.rawPayload);
+    const col = (sheet: string, c: number) => {
+      const v: unknown[] = [];
+      wb.getWorksheet(sheet)!.eachRow((r) => v.push(r.getCell(c).value));
+      return v;
+    };
+    expect(col("Daftar Peserta", 2)).toContain(budi.full_name);
+    expect(col("Daftar Peserta", 2)).not.toContain(other.full_name);
+    expect(col("Atlet", 3)).not.toContain(other.full_name);
+    expect(new Set(col("Atlet", 1).slice(1))).toEqual(new Set(["Lion Surabaya"]));
+    expect(col("Dojo", 2).slice(1)).toEqual(["Lion Surabaya"]);
+    expect(wb.getWorksheet("Atlet")!.autoFilter).toBeTruthy();
+
+    // File lengkap tetap berisi semua dojo.
+    const all = new ExcelJS.Workbook();
+    await all.xlsx.load((await admin.inject("GET", base)).rawPayload);
+    const allNames: unknown[] = [];
+    all.getWorksheet("Atlet")!.eachRow((r) => allNames.push(r.getCell(3).value));
+    expect(allNames).toEqual(expect.arrayContaining([budi.full_name, other.full_name]));
+
+    expect((await admin.inject("GET", `${base}?dojo_registration_id=${randomUUID()}`)).statusCode).toBe(404);
+  });
+});
+
+describe("migrasi", () => {
+  test("dua pod migrasi bersamaan di database kosong: keduanya sukses, skema dibuat sekali", async () => {
+    // Meniru initContainer dua replika yang start bersamaan: masing-masing punya pool sendiri.
+    const url = await createTestDatabase();
+    const pods = [createPool(url), createPool(url)];
+    try {
+      const results = await Promise.all(pods.map((p) => runMigrations(p)));
+      expect(results.sort()).toEqual(["applied", "skipped"]);
+      const { rows } = await pods[0].query(
+        `SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'payments' AND column_name = 'deleted_at'`,
+      );
+      expect(rows[0].n).toBe(1);
+      expect(await runMigrations(pods[1])).toBe("skipped");
+    } finally {
+      await Promise.all(pods.map((p) => p.end()));
+    }
   });
 });

@@ -2,7 +2,7 @@
 # Kelola backend Samurai Dream Cup di k3s (VPS production).
 #
 #   ./shidokan-backend.sh setup     sekali di awal: database, secret, deploy, isi data, akun panitia
-#   ./shidokan-backend.sh deploy    setiap rilis: git pull, backup, build, deploy, migrasi, cek
+#   ./shidokan-backend.sh deploy    setiap rilis: git pull, backup, build, deploy bergiliran (migrasi otomatis), cek
 #   ./shidokan-backend.sh status    kondisi pod + /health
 #   ./shidokan-backend.sh logs      log backend (Ctrl+C untuk keluar)
 #   ./shidokan-backend.sh rollback  kembali ke image sebelumnya
@@ -26,7 +26,19 @@ info() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!! %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mGAGAL: %s\033[0m\n' "$*" >&2; exit 1; }
 psql_admin() { k exec deploy/postgres -- psql -U postgres -tAc "$1"; }
-in_backend() { k exec "deploy/$APP" -- "$@"; }
+# Dua replika: pilih SATU pod yang berjalan dan pakai terus, supaya file yang dibuat lewat exec
+# (mis. CSV kode akses) bisa diambil lagi dengan kubectl cp dari pod yang sama.
+BACKEND_POD=
+backend_pod() {
+  if [[ -z $BACKEND_POD ]]; then
+    # Lewati pod lama yang sedang dimatikan (masih "Running" selama masa tenggang).
+    BACKEND_POD=$(k get pod -l "app=$APP" --field-selector=status.phase=Running \
+      -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' \
+      | head -n1)
+    [[ -n $BACKEND_POD ]] || die "tidak ada pod $APP yang berjalan"
+  fi
+}
+in_backend() { backend_pod; k exec "$BACKEND_POD" -- "$@"; }
 # Tanpa terminal (CI) tidak ada yang bisa menjawab: anggap "tidak" supaya deploy berhenti aman.
 confirm() {
   [[ -t 0 ]] || die "$1 (butuh konfirmasi manual; jalankan script ini langsung di VPS)"
@@ -74,12 +86,14 @@ rollout() {
   # agar hanya terjadi satu rollout dan perubahan manifest ikut diterapkan.
   sed "s|image: $IMAGE:latest|image: $IMAGE:$TAG|" "$MANIFEST" | k apply -f -
   k annotate "deploy/$APP" kubernetes.io/change-cause="commit $TAG $(date -Is)" --overwrite
-  k rollout status "deploy/$APP" --timeout=5m
-}
-
-migrate() {
-  info "Migrasi database (aman diulang)"
-  in_backend node dist/scripts/migrate.js --confirm-db="$DB_NAME"
+  # Pod baru menjalankan migrasi di initContainer, lalu harus ready sebelum pod lama dimatikan.
+  # Bila migrasi gagal, pod baru tidak pernah ready dan pod lama tetap melayani.
+  if ! k rollout status "deploy/$APP" --timeout=5m; then
+    warn "Rollout tidak selesai; log migrasi pod:"
+    k logs -l "app=$APP" -c migrate --tail=30 --prefix || true
+    die "deploy gagal (versi lama masih berjalan). Perbaiki lalu deploy ulang, atau: $0 rollback"
+  fi
+  BACKEND_POD=
 }
 
 cmd_deploy() {
@@ -90,7 +104,6 @@ cmd_deploy() {
   backup
   build_and_import
   rollout
-  migrate
   info "Cek kesehatan"
   health
   info "Selesai: backend $TAG berjalan"
@@ -140,7 +153,6 @@ cmd_setup() {
 
   build_and_import
   rollout
-  migrate
   health
 
   info "Isi data event (sekali)"
@@ -148,12 +160,11 @@ cmd_setup() {
   in_backend node dist/scripts/seed-master.js --registration-start="$start" --confirm-db="$DB_NAME"
 
   info "Dojo resmi + kode akses"
-  local out="$SECRET_DIR/kode-akses-$(date +%Y%m%d%H%M).csv" pod
-  pod=$(k get pod -l "app=$APP" -o jsonpath='{.items[0].metadata.name}')
+  local out="$SECRET_DIR/kode-akses-$(date +%Y%m%d%H%M).csv"
   in_backend rm -f /tmp/kode-akses.csv
   in_backend node dist/scripts/seed-dojos.js --out=/tmp/kode-akses.csv --confirm-db="$DB_NAME"
   if in_backend test -s /tmp/kode-akses.csv; then
-    k cp "$pod:/tmp/kode-akses.csv" "$out" >/dev/null
+    k cp "$BACKEND_POD:/tmp/kode-akses.csv" "$out" >/dev/null
     chmod 600 "$out"
     in_backend rm -f /tmp/kode-akses.csv
     echo "Kode akses tersimpan di $out (bagikan lewat jalur pribadi, lalu hapus)"
@@ -163,7 +174,7 @@ cmd_setup() {
   read -r -p "Username: " au
   read -r -p "Nama: " an
   read -r -s -p "Password (min 12 karakter, tidak tampil): " ap; echo
-  k exec "deploy/$APP" -- env ADMIN_USERNAME="$au" ADMIN_NAME="$an" ADMIN_PASSWORD="$ap" ADMIN_ROLE=2 \
+  in_backend env ADMIN_USERNAME="$au" ADMIN_NAME="$an" ADMIN_PASSWORD="$ap" ADMIN_ROLE=2 \
     node dist/scripts/create-admin.js --confirm-db="$DB_NAME"
 
   info "Setup selesai"
@@ -181,6 +192,7 @@ cmd_rollback() {
   confirm "Kembali ke versi sebelumnya?"
   k rollout undo "deploy/$APP"
   k rollout status "deploy/$APP" --timeout=5m
+  BACKEND_POD=
   health
 }
 
@@ -188,7 +200,7 @@ case "${1:-}" in
   setup) cmd_setup ;;
   deploy) cmd_deploy ;;
   status) cmd_status ;;
-  logs) k logs -f "deploy/$APP" --tail=100 ;;
+  logs) k logs -f -l "app=$APP" -c backend --prefix --tail=100 --max-log-requests=4 ;;
   rollback) cmd_rollback ;;
   *) sed -n '2,9p' "$0"; exit 1 ;;
 esac
