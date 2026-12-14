@@ -26,6 +26,16 @@ function WhatsAppIcon({ size = 18 }: { size?: number }) {
   )
 }
 
+/** Titik berkedip penanda menu kejuaraan yang sedang buka pendaftaran. */
+function HighlightDot() {
+  return (
+    <span className="relative flex h-2 w-2" aria-hidden="true">
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-crimson opacity-75" />
+      <span className="relative inline-flex h-2 w-2 rounded-full bg-crimson" />
+    </span>
+  )
+}
+
 const navLinks = [
   {
     id: 'Shidokan Legacy',
@@ -43,6 +53,7 @@ const navLinks = [
   { href: '/black-belts', id: 'Kuro Obi', en: 'Kuro Obi' },
   { href: '/dojo', id: 'Dojo List', en: 'Dojo List' },
   { href: '/news', id: 'Berita Dojo', en: 'Dojo News' },
+  // { href: '/samurai-dream-cup-ii-2027', id: 'Pendaftaran', en: 'Registration', highlight: true },
   { href: '/#faq', id: 'FAQ', en: 'FAQ' },
   { href: '/contact', id: 'Kontak', en: 'Contact' },
 ] as const
@@ -102,13 +113,13 @@ export default function Navbar() {
               className="h-9 w-9 lg:h-10 lg:w-10 object-contain"
               priority
             />
-            <span className="font-display font-bold text-2xl tracking-widest text-[#F2F2F2] uppercase">
+            <span className="font-display font-bold text-2xl xl:text-xl 2xl:text-2xl tracking-widest text-[#F2F2F2] uppercase whitespace-nowrap">
               Shidokan<span className="text-[#DC2626]">.ID</span>
             </span>
           </Link>
 
-          {/* Desktop Nav */}
-          <div className="hidden lg:flex items-center gap-8">
+          {/* Desktop Nav — 8 menu baru muat mulai xl (1280px); di bawahnya pakai menu mobile. */}
+          <div className="hidden xl:flex items-center gap-5 whitespace-nowrap">
             {navLinks.map((link) =>
               'dropdown' in link ? (
                 <div key={link.id} className="relative" ref={dropdownRef}>
@@ -147,11 +158,12 @@ export default function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`font-sans text-sm tracking-wider uppercase transition-colors duration-200 ${pathname === link.href
+                  className={`font-sans text-sm tracking-wider uppercase transition-colors duration-200 ${pathname === link.href || 'highlight' in link
                       ? 'text-[#DC2626]'
                       : 'text-[#888888] hover:text-[#F2F2F2]'
-                    }`}
+                    } ${'highlight' in link ? 'inline-flex items-center gap-1.5 font-semibold hover:text-[#F2F2F2]' : ''}`}
                 >
+                  {'highlight' in link && <HighlightDot />}
                   {lang === 'id' ? link.id : link.en}
                 </Link>
               )
@@ -159,7 +171,7 @@ export default function Navbar() {
           </div>
 
           {/* Right side */}
-          <div className="hidden lg:flex items-center gap-4">
+          <div className="hidden xl:flex items-center gap-4 ml-6 shrink-0">
             <a
               href="https://www.instagram.com/shidokan.id?igsh=MWk2bnljMzdkMTVlNg=="
               target="_blank"
@@ -183,7 +195,7 @@ export default function Navbar() {
 
           {/* Mobile toggle */}
           <button
-            className="lg:hidden text-[#F2F2F2] p-2"
+            className="xl:hidden text-[#F2F2F2] p-2"
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
           >
@@ -193,7 +205,7 @@ export default function Navbar() {
 
         {/* Mobile Menu */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-white/5 py-6 space-y-1">
+          <div className="xl:hidden border-t border-white/5 py-6 space-y-1">
             {navLinks.map((link) =>
               'dropdown' in link ? (
                 <div key={link.id}>
@@ -237,11 +249,12 @@ export default function Navbar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`block py-3 px-2 font-display text-lg tracking-widest uppercase transition-colors ${pathname === link.href
+                  className={`block py-3 px-2 font-display text-lg tracking-widest uppercase transition-colors ${pathname === link.href || 'highlight' in link
                       ? 'text-[#DC2626]'
                       : 'text-[#888888] hover:text-[#F2F2F2]'
-                    }`}
+                    } ${'highlight' in link ? 'flex items-center gap-2' : ''}`}
                 >
+                  {'highlight' in link && <HighlightDot />}
                   {lang === 'id' ? link.id : link.en}
                 </Link>
               )

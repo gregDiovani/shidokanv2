@@ -4,7 +4,39 @@ import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { motion } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
+import Link from 'next/link'
+import { Trophy, ArrowRight } from 'lucide-react'
 import T from '@/components/T'
+import { TOURNAMENT, tournamentPhase } from '@/lib/registration/event-info'
+
+/** Pengumuman kejuaraan di hero; hilang sendiri setelah hari pertandingan. */
+function TournamentPill() {
+  const phase = tournamentPhase()
+  if (phase === 'over') return null
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.6, delay: 0.7 }}
+    >
+      <Link
+        href={TOURNAMENT.href}
+        className="group inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-crimson/50 bg-background/70 py-2 pl-2 pr-5 backdrop-blur-sm transition-colors hover:border-crimson hover:bg-crimson/10"
+      >
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-crimson px-3 py-1 font-display text-xs font-semibold uppercase tracking-widest text-white">
+          <Trophy size={12} /> <T id="Kejuaraan" en="Championship" />
+        </span>
+        <span className="font-display text-sm uppercase tracking-wider text-foreground">
+          {TOURNAMENT.name} {TOURNAMENT.year} · <T id={TOURNAMENT.eventDate.id.split(', ')[1]} en={TOURNAMENT.eventDate.en.split(', ')[1]} />
+        </span>
+        <span className="inline-flex items-center gap-1 font-display text-sm font-semibold uppercase tracking-wider text-crimson">
+          <T id="Info" en="Details" />
+          <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
+        </span>
+      </Link>
+    </motion.div>
+  )
+}
 
 const slides = [
   '/carousel/hero-bg1.webp',
@@ -90,6 +122,8 @@ export default function HeroSection() {
             The Triathlon of Martial Arts
           </p>
         </motion.div>
+
+        <TournamentPill />
       </div>
 
       {/* Scroll indicator */}

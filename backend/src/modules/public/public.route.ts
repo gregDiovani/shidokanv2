@@ -1,0 +1,82 @@
+import type { FastifyInstance } from "fastify";
+import type { AppDeps } from "../../types";
+import { notFound } from "../../lib/errors";
+import { currentPeriod } from "../../lib/domain";
+
+export default async function publicRoutes(app: FastifyInstance, opts: { deps: AppDeps }) {
+  const { deps } = opts;
+
+  app.get("/:slug", {
+    schema: { params: { type: "object", required: ["slug"], properties: { slug: { type: "string", maxLength: 150 } } } },
+  }, async (req) => {
+    const { slug } = req.params as { slug: string };
+    const ev = await deps.pool.query(
+      `SELECT id, name, slug, event_date, registration_start, registration_end, early_bird_end,
+              age_reference_date, payment_instructions
+         FROM events WHERE slug = $1 AND is_active`,
+      [slug],
+    );
+    const event = ev.rows[0];
+    if (!event) throw notFound("Event tidak ditemukan");
+
+    const [cats, classes, packages, dojos, handbook] = await Promise.all([
+      deps.pool.query(`SELECT id, code, name FROM event_categories WHERE event_id = $1 AND is_active ORDER BY code`, [event.id]),
+      deps.pool.query(
+        `SELECT k.id, k.event_category_id, k.code, k.name, k.gender, k.min_age, k.max_age, k.min_weight, k.max_weight
+           FROM event_classes k JOIN event_categories c ON c.id = k.event_category_id
+          WHERE c.event_id = $1 AND k.is_active AND c.is_active
+          -- Urutan nomor alami (KB0, KB1, KB2, ... KB18; 1..24), bukan urutan teks (KB1, KB10, KB11, ...).
+          ORDER BY regexp_replace(k.code, '[0-9]+$', ''),
+                   NULLIF(substring(k.code FROM '[0-9]+$'), '')::int NULLS LAST,
+                   k.code`,
+        [event.id],
+      ),
+      deps.pool.query(
+        `SELECT id, pricing_type, category_count, price, includes_tshirt FROM event_pricing_packages
+          WHERE event_id = $1 ORDER BY pricing_type, category_count`,
+        [event.id],
+      ),
+      // Hanya nama/ID dojo yang boleh dilihat publik; kode akses tidak pernah diambil.
+      deps.pool.query(
+        `SELECT d.id, d.name, d.city FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
+          WHERE dr.event_id = $1 AND dr.access_enabled AND d.is_active ORDER BY d.name`,
+        [event.id],
+      ),
+      // Tidak mengambil BYTEA di query daftar; cukup tahu ada/tidaknya + waktu update.
+      deps.pool.query(
+        `SELECT updated_at FROM event_documents WHERE event_id = $1 AND kind = 'handbook'`,
+        [event.id],
+      ),
+    ]);
+    const now = await deps.clock.now();
+    return {
+      ...event,
+      server_time: now,
+      period: currentPeriod(event, now),
+      categories: cats.rows.map((c) => ({ ...c, classes: classes.rows.filter((k) => k.event_category_id === c.id) })),
+      packages: packages.rows,
+      dojos: dojos.rows,
+      handbook: handbook.rows[0] ? { updated_at: handbook.rows[0].updated_at } : null,
+    };
+  });
+
+  // Unduh/preview Technical Handbook (PDF) event. Publik.
+  app.get("/:slug/handbook", {
+    schema: { params: { type: "object", required: ["slug"], properties: { slug: { type: "string", maxLength: 150 } } } },
+  }, async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    const { rows } = await deps.pool.query(
+      `SELECT d.file_name, d.mime_type, d.file_data
+         FROM event_documents d JOIN events e ON e.id = d.event_id
+        WHERE e.slug = $1 AND e.is_active AND d.kind = 'handbook'`,
+      [slug],
+    );
+    if (!rows[0]) throw notFound("Technical Handbook belum tersedia");
+    const asciiName = rows[0].file_name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
+    return reply
+      .header("Content-Type", rows[0].mime_type)
+      .header("Content-Disposition", `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(rows[0].file_name)}`)
+      .header("X-Content-Type-Options", "nosniff")
+      .send(rows[0].file_data);
+  });
+}

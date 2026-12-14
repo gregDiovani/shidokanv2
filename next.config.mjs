@@ -21,8 +21,18 @@ const nextConfig = {
       },
     ]
   },
+  // Portal pendaftaran memanggil /api/* (same-origin) supaya cookie sesi backend ikut terkirim tanpa CORS.
+  // Dibaca saat `next build`; di production lebih baik Nginx yang meneruskan /api ke backend.
+  async rewrites() {
+    const backend = process.env.BACKEND_URL ?? 'http://127.0.0.1:4000'
+    return [{ source: '/api/:path*', destination: `${backend}/:path*` }]
+  },
   async redirects() {
     return [
+      // Portal pendaftaran pindah ke rute nama event; link lama tetap jalan.
+      // Ejaan berhuruf besar ditangani proxy.ts (pencocokan redirect di sini tidak peka huruf besar -> loop).
+      { source: '/pendaftaran', destination: '/samurai-dream-cup-ii-2027', permanent: false },
+      { source: '/pendaftaran/:path*', destination: '/samurai-dream-cup-ii-2027/:path*', permanent: false },
       {
         source: '/about/shihan',
         destination: '/about/erick-danurahardja',
