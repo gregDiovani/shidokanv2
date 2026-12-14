@@ -103,6 +103,13 @@ function DojoDetail() {
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
+          {/* Excel berisi dojo ini saja (daftar peserta/timbang, atlet, kelas). */}
+          <a
+            href={`${API_BASE}/admin/events/${roster.event.id}/report.xlsx?dojo_registration_id=${roster.registration.id}`}
+            className="inline-flex items-center justify-center gap-2 rounded-md bg-crimson px-5 py-3 font-display text-sm font-semibold uppercase tracking-wider text-white transition-colors hover:bg-crimson-dark"
+          >
+            <Download size={16} /> {tr('Unduh Excel', 'Download Excel')}
+          </a>
           <Btn variant="ghost" onClick={() => setEditingContact(true)}><Pencil size={16} /> {tr('Ubah kontak', 'Edit contact')}</Btn>
           {role >= 2 && (
             <>
