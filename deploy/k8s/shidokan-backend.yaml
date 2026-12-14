@@ -1,0 +1,72 @@
+# Backend pendaftaran Samurai Dream Cup di k3s (namespace default, satu cluster dengan postgres & redis).
+#
+# Image dibangun di VPS lalu diimpor ke containerd k3s (tanpa registry), karena itu imagePullPolicy: Never.
+# Secret (DATABASE_URL, REDIS_URL) dibuat terpisah dengan kubectl, tidak pernah di-commit.
+# Lihat README bagian "Backend di k3s".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shidokan-backend
+  namespace: default
+  labels: { app: shidokan-backend }
+spec:
+  replicas: 1
+  # Recreate: rate-limit & sesi ada di Redis, tapi satu pod saja membuat migrasi/deploy mudah dipahami.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: shidokan-backend }
+  template:
+    metadata:
+      labels: { app: shidokan-backend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: backend
+          image: shidokan-backend:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 4000
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: APP_ENV, value: production }
+            - { name: TZ, value: UTC }
+            - { name: HOST, value: 0.0.0.0 }
+            - { name: PORT, value: "4000" }
+            - { name: CHAOS_ENABLED, value: "false" }
+          envFrom:
+            # DATABASE_URL, REDIS_URL, APP_ORIGINS
+            - secretRef: { name: shidokan-backend-env }
+          readinessProbe:
+            httpGet: { path: /health, port: 4000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 4000 }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+# ClusterIP tetap supaya Nginx di host bisa proxy_pass ke alamat yang tidak berubah,
+# tanpa membuka port backend ke internet (NodePort akan terbuka di semua interface).
+# Pastikan IP ini belum dipakai: kubectl get svc -A | grep 10.43.200.40
+apiVersion: v1
+kind: Service
+metadata:
+  name: shidokan-backend
+  namespace: default
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.200.40
+  selector: { app: shidokan-backend }
+  ports:
+    - port: 4000
+      targetPort: 4000

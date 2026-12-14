@@ -1,0 +1,2 @@
+# Script shell dijalankan di Linux: selalu LF walau di-checkout di Windows.
+*.sh text eol=lf
