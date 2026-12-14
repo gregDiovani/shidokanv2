@@ -179,6 +179,8 @@ export default function DojoDashboardBody() {
     filled(roster.dojo.phone) && roster.dojo.phone,
     filled(roster.dojo.email) && roster.dojo.email,
   ].filter(Boolean).join(' · ')
+  // Email opsional; nama, WhatsApp, dan kota yang dibutuhkan panitia untuk menghubungi dojo.
+  const contactComplete = filled(roster.dojo.coach_name) && filled(roster.dojo.phone) && filled(roster.dojo.city)
 
   return (
     <>
@@ -304,6 +306,28 @@ export default function DojoDashboardBody() {
             </div>
           )
         })()}
+
+        {/* Kontak belum lengkap: form langsung di halaman (bukan modal) supaya pelatih tinggal mengisi. */}
+        {isOpen && !contactComplete && (
+          <div className="rounded-lg border border-crimson/40 bg-card p-5 sm:p-6">
+            <h2 className="text-xl font-bold uppercase">{tr('Lengkapi Kontak Dojo', 'Complete Dojo Contact')}</h2>
+            <p className="mb-5 mt-1 text-sm text-muted-foreground">
+              {tr(
+                'Isi nama instruktur, nomor WhatsApp, dan kota supaya panitia bisa menghubungi Anda.',
+                'Fill in the instructor name, WhatsApp number, and city so the organisers can reach you.',
+              )}
+            </p>
+            <ContactForm
+              endpoint="/dojo/profile"
+              initial={{ coach_name: roster.dojo.coach_name, phone: roster.dojo.phone, email: roster.dojo.email, city: roster.dojo.city }}
+              requireMain
+              onSaved={async () => {
+                setFlash(tr('Kontak dojo disimpan.', 'Dojo contact saved.'))
+                await loadRoster()
+              }}
+            />
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-3">
           {/* Daftar atlet */}
