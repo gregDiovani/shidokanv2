@@ -91,7 +91,7 @@ export default function RegistrationPageBody() {
         </div>
         <Link
           href={`${REGISTRATION_PATH}/juklak`}
-          className="mt-5 inline-flex items-center gap-2 rounded-md border border-crimson/40 px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-wider text-crimson transition-colors hover:bg-crimson/10"
+          className="mt-5 inline-flex items-center gap-2 rounded-md border border-crimson/40 px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-wider text-crimson transition-colors hover:bg-crimson/10 outline-none focus-visible:ring-1 focus-visible:ring-crimson/60"
         >
           <BookOpen size={16} /> {tr('Technical Handbook / Juklak', 'Technical Handbook')}
         </Link>

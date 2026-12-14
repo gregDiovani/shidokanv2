@@ -4,6 +4,7 @@ import type { AppDeps } from "../../types";
 import { AppError, serviceUnavailable, unauthorized } from "../../lib/errors";
 import { SESSION_COOKIE, safeEqual, type NewSession, type Session } from "../../lib/session";
 import { authenticate, cookieOptions } from "./auth.guard";
+import { normalizeAccessCode } from "../../lib/access-code";
 
 // Hash dummy agar waktu respons username tidak dikenal mirip dengan password salah.
 let dummyHash: Promise<string> | null = null;
@@ -70,7 +71,7 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
       throw serviceUnavailable();
     }
     // Pesan 401 generik: tidak membedakan dojo tidak ada vs kode salah.
-    if (!row || !safeEqual(row.access_code, body.access_code)) throw unauthorized();
+    if (!row || !safeEqual(normalizeAccessCode(row.access_code), normalizeAccessCode(body.access_code))) throw unauthorized();
 
     const view = await startSession(req, reply, {
       role: "DOJO",

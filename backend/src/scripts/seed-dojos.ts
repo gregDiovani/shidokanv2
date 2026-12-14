@@ -1,6 +1,7 @@
 import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { withTransaction } from "../config/db";
-import { OFFICIAL_DOJOS, randomAccessCode, seedOfficialDojos, type DojoContact } from "../db/dojo-data";
+import { makeAccessCode } from "../lib/access-code";
+import { OFFICIAL_DOJOS, seedOfficialDojos, type DojoContact } from "../db/dojo-data";
 import { arg, openVerifiedPool, runScript } from "./_common";
 
 // Dojo resmi (Technical Handbook) + pendaftarannya ke event. Aman untuk semua environment dan boleh diulang.
@@ -56,7 +57,7 @@ runScript(async () => {
     const results = await withTransaction(pool, (c) => seedOfficialDojos(c, ev.rows[0].id, {
       contacts,
       // Local memakai kode mudah diingat; selain itu acak.
-      accessCodeFor: (code) => (local ? `DEMO-${code}` : randomAccessCode()),
+      accessCodeFor: (code, name) => (local ? `DEMO-${code}` : makeAccessCode(code, name, EVENT_SLUG)),
     }));
 
     const fresh = results.filter((r) => r.accessCode);
