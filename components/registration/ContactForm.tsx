@@ -17,10 +17,13 @@ interface Props {
   endpoint: string
   initial: Contact
   onSaved: () => void
-  onCancel: () => void
+  /** Tanpa onCancel tombol Batal disembunyikan (form tampil langsung di halaman). */
+  onCancel?: () => void
+  /** Nama, WhatsApp, dan kota wajib diisi (form 'lengkapi kontak' di dashboard pelatih). */
+  requireMain?: boolean
 }
 
-export default function ContactForm({ endpoint, initial, onSaved, onCancel }: Props) {
+export default function ContactForm({ endpoint, initial, onSaved, onCancel, requireMain }: Props) {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
   const [form, setForm] = useState<Contact>({
@@ -53,24 +56,24 @@ export default function ContactForm({ endpoint, initial, onSaved, onCancel }: Pr
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={tr('Nama instruktur / kepala dojo', 'Instructor / head coach name')}>
-          <input className={inputClass} value={clean(form.coach_name)} onChange={set('coach_name')} maxLength={150} autoComplete="name" />
+        <Field label={tr('Nama instruktur / kepala dojo', 'Instructor / head coach name')} required={requireMain}>
+          <input className={inputClass} value={clean(form.coach_name)} onChange={set('coach_name')} maxLength={150} required={requireMain} autoComplete="name" />
         </Field>
-        <Field label={tr('Nomor WhatsApp', 'WhatsApp number')}>
-          <input className={inputClass} value={clean(form.phone)} onChange={set('phone')} maxLength={30} inputMode="tel" placeholder="08xx atau +62xx" />
+        <Field label={tr('Nomor WhatsApp', 'WhatsApp number')} required={requireMain}>
+          <input className={inputClass} value={clean(form.phone)} onChange={set('phone')} maxLength={30} required={requireMain} inputMode="tel" placeholder="08xx atau +62xx" />
         </Field>
         <Field label="Email">
           <input className={inputClass} value={clean(form.email)} onChange={set('email')} maxLength={254} inputMode="email" type="email" placeholder="nama@email.com" />
         </Field>
-        <Field label={tr('Kota', 'City')}>
-          <input className={inputClass} value={clean(form.city)} onChange={set('city')} maxLength={100} autoComplete="address-level2" />
+        <Field label={tr('Kota', 'City')} required={requireMain}>
+          <input className={inputClass} value={clean(form.city)} onChange={set('city')} maxLength={100} required={requireMain} autoComplete="address-level2" />
         </Field>
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
 
       <div className="flex justify-end gap-3">
-        <Btn type="button" variant="ghost" onClick={onCancel} disabled={saving}>{tr('Batal', 'Cancel')}</Btn>
+        {onCancel && <Btn type="button" variant="ghost" onClick={onCancel} disabled={saving}>{tr('Batal', 'Cancel')}</Btn>}
         <Btn type="submit" loading={saving}>{tr('Simpan', 'Save')}</Btn>
       </div>
     </form>
