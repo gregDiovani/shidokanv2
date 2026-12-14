@@ -99,22 +99,68 @@ export class SessionStore {
   }
 }
 
-export class LoginRateLimiter {
-  constructor(private redis: Redis, private limit = 10, private windowSeconds = 15 * 60) {}
+export interface LoginLimitState {
+  /** Sudah mencapai batas keras: tolak 429 walau captcha benar. */
+  blocked: boolean;
+  /** Sudah beberapa kali salah: wajib captcha (bila captcha dikonfigurasi). */
+  captcha: boolean;
+}
 
-  /** true bila salah satu key sudah melewati batas. Kode akses tidak pernah dijadikan key. */
-  async exceeded(keys: string[]): Promise<boolean> {
+/**
+ * Batas percobaan login. Hanya login GAGAL yang dihitung, per IP dan per akun (dojo/username),
+ * dalam jendela 15 menit. Login berhasil menghapus hitungan akun itu.
+ * Batas IP lebih longgar karena beberapa pelatih bisa memakai jaringan yang sama (wifi dojo/sekolah).
+ * Kode akses/password tidak pernah dijadikan key.
+ */
+export class LoginRateLimiter {
+  constructor(
+    private redis: Redis,
+    private limits = { captchaAfter: 3, account: 10, ip: 30 },
+    private windowSeconds = 15 * 60,
+  ) {}
+
+  private keys(ip: string, account: string) {
+    return { ip: `rl:login:ip:${ip}`, account: `rl:login:${account}` };
+  }
+
+  private state(ipCount: number, accountCount: number): LoginLimitState {
+    return {
+      blocked: ipCount >= this.limits.ip || accountCount >= this.limits.account,
+      captcha: ipCount >= this.limits.captchaAfter || accountCount >= this.limits.captchaAfter,
+    };
+  }
+
+  async check(ip: string, account: string): Promise<LoginLimitState> {
+    const k = this.keys(ip, account);
     try {
-      for (const key of keys) {
-        const k = `rl:login:${key}`;
-        const count = await this.redis.incr(k);
-        if (count === 1) await this.redis.expire(k, this.windowSeconds);
-        if (count > this.limit) return true;
-      }
-      return false;
+      const [a, b] = await this.redis.mget(k.ip, k.account);
+      return this.state(Number(a ?? 0), Number(b ?? 0));
     } catch {
       throw serviceUnavailable();
     }
   }
 
+  async fail(ip: string, account: string): Promise<LoginLimitState> {
+    const k = this.keys(ip, account);
+    try {
+      const counts: number[] = [];
+      for (const key of [k.ip, k.account]) {
+        const n = await this.redis.incr(key);
+        if (n === 1) await this.redis.expire(key, this.windowSeconds);
+        counts.push(n);
+      }
+      return this.state(counts[0], counts[1]);
+    } catch {
+      throw serviceUnavailable();
+    }
+  }
+
+  /** Login berhasil: hitungan akun dihapus. Hitungan IP dibiarkan habis sendiri. */
+  async succeed(account: string): Promise<void> {
+    try {
+      await this.redis.del(`rl:login:${account}`);
+    } catch {
+      // Sesi sudah dibuat; gagal menghapus hitungan tidak perlu menggagalkan login.
+    }
+  }
 }

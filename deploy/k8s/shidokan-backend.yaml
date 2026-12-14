@@ -62,8 +62,12 @@ spec:
             - { name: HOST, value: 0.0.0.0 }
             - { name: PORT, value: "4000" }
             - { name: CHAOS_ENABLED, value: "false" }
+            # Nginx di host masuk ke pod lewat jaringan cluster k3s (bukan 127.0.0.1). Tanpa ini semua
+            # pengunjung terlihat satu IP dan berbagi batas percobaan login. Nginx wajib menimpa
+            # X-Forwarded-For dengan $remote_addr supaya pengunjung tidak bisa memalsukannya.
+            - { name: TRUST_PROXY, value: "10.42.0.0/16,127.0.0.1" }
           envFrom:
-            # DATABASE_URL, REDIS_URL, APP_ORIGINS
+            # DATABASE_URL, REDIS_URL, APP_ORIGINS, (opsional) TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY
             - secretRef: { name: shidokan-backend-env }
           lifecycle:
             # Beri waktu Service mencabut pod ini dari tujuan traffic sebelum server berhenti,

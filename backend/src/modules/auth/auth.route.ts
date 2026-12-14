@@ -28,6 +28,33 @@ function sessionView(session: Session) {
 export default async function authRoutes(app: FastifyInstance, opts: { deps: AppDeps }) {
   const { deps } = opts;
 
+  /**
+   * Sebelum cek kredensial: tolak bila sudah diblokir; minta captcha bila sudah beberapa kali salah.
+   * site key ikut di detail error supaya frontend langsung bisa menampilkan widget.
+   */
+  async function guardLogin(req: FastifyRequest, account: string, token?: string) {
+    const st = await deps.loginLimiter.check(req.ip, account);
+    if (st.blocked) throw new AppError(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan salah, coba lagi 15 menit lagi");
+    if (!st.captcha || !deps.captcha) return;
+    const details = { captcha_site_key: deps.captcha.siteKey };
+    if (!token) {
+      throw new AppError(403, "CAPTCHA_REQUIRED", "Selesaikan verifikasi keamanan dulu, lalu coba lagi", details);
+    }
+    if (!(await deps.captcha.verify(token, req.ip))) {
+      // Token palsu/basi dihitung sebagai percobaan gagal, supaya tidak bisa dipakai untuk menebak tanpa batas.
+      await deps.loginLimiter.fail(req.ip, account);
+      throw new AppError(403, "CAPTCHA_INVALID", "Verifikasi keamanan gagal, ulangi lagi", details);
+    }
+  }
+
+  /** Kredensial salah: hitung, lalu 401 generik (beserta site key bila mulai sekarang perlu captcha). */
+  async function loginFailed(req: FastifyRequest, account: string): Promise<never> {
+    const st = await deps.loginLimiter.fail(req.ip, account);
+    const err = unauthorized();
+    if (st.captcha && deps.captcha) err.details = { captcha_site_key: deps.captcha.siteKey };
+    throw err;
+  }
+
   async function startSession(req: FastifyRequest, reply: any, data: NewSession) {
     // Cegah session fixation: sesi lama di browser ini dicabut sebelum membuat yang baru.
     const old = req.cookies[SESSION_COOKIE];
@@ -47,14 +74,14 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
           event_slug: { type: "string", minLength: 1, maxLength: 150 },
           dojo_id: { type: "string", format: "uuid" },
           access_code: { type: "string", minLength: 1, maxLength: 64 },
+          captcha_token: { type: "string", minLength: 1, maxLength: 2048 },
         },
       },
     },
   }, async (req, reply) => {
-    const body = req.body as { event_slug: string; dojo_id: string; access_code: string };
-    if (await deps.loginLimiter.exceeded([`ip:${req.ip}`, `dojo:${body.event_slug}:${body.dojo_id}`])) {
-      throw new AppError(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan, coba lagi nanti");
-    }
+    const body = req.body as { event_slug: string; dojo_id: string; access_code: string; captcha_token?: string };
+    const account = `dojo:${body.event_slug}:${body.dojo_id}`;
+    await guardLogin(req, account, body.captcha_token);
     let row: any;
     try {
       const { rows } = await deps.pool.query(
@@ -71,7 +98,10 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
       throw serviceUnavailable();
     }
     // Pesan 401 generik: tidak membedakan dojo tidak ada vs kode salah.
-    if (!row || !safeEqual(normalizeAccessCode(row.access_code), normalizeAccessCode(body.access_code))) throw unauthorized();
+    if (!row || !safeEqual(normalizeAccessCode(row.access_code), normalizeAccessCode(body.access_code))) {
+      await loginFailed(req, account);
+    }
+    await deps.loginLimiter.succeed(account);
 
     const view = await startSession(req, reply, {
       role: "DOJO",
@@ -92,15 +122,15 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
         properties: {
           username: { type: "string", minLength: 1, maxLength: 100 },
           password: { type: "string", minLength: 1, maxLength: 200 },
+          captcha_token: { type: "string", minLength: 1, maxLength: 2048 },
         },
       },
     },
   }, async (req, reply) => {
-    const body = req.body as { username: string; password: string };
+    const body = req.body as { username: string; password: string; captcha_token?: string };
     const username = body.username.trim().toLowerCase();
-    if (await deps.loginLimiter.exceeded([`ip:${req.ip}`, `admin:${username}`])) {
-      throw new AppError(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan, coba lagi nanti");
-    }
+    const account = `admin:${username}`;
+    await guardLogin(req, account, body.captcha_token);
     let row: any;
     try {
       const { rows } = await deps.pool.query(
@@ -115,7 +145,8 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
     const ok = row
       ? await argon2.verify(row.password_hash, body.password)
       : (await argon2.verify(await getDummyHash(), body.password), false);
-    if (!ok) throw unauthorized();
+    if (!ok) await loginFailed(req, account);
+    await deps.loginLimiter.succeed(account);
 
     const view = await startSession(req, reply, {
       role: "ADMIN",

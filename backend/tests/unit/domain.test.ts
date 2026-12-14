@@ -106,4 +106,14 @@ describe("file dan environment", () => {
   it("TZ selain UTC ditolak", () => {
     expect(() => loadEnv({ ...base, TZ: "Asia/Jakarta" })).toThrow(/UTC/);
   });
+  it("TRUST_PROXY: default 127.0.0.1 di production, bisa diganti, lokal tidak percaya proxy", () => {
+    expect(loadEnv({ ...base, APP_ENV: "production" }).TRUST_PROXY).toBe("127.0.0.1");
+    expect(loadEnv({ ...base, APP_ENV: "production", TRUST_PROXY: "10.42.0.0/16,127.0.0.1" }).TRUST_PROXY)
+      .toBe("10.42.0.0/16,127.0.0.1");
+    expect(loadEnv({ ...base, APP_ENV: "local" }).TRUST_PROXY).toBe(false);
+  });
+  it("kunci Turnstile wajib berpasangan", () => {
+    expect(() => loadEnv({ ...base, TURNSTILE_SITE_KEY: "site" })).toThrow(/berpasangan/);
+    expect(loadEnv({ ...base }).TURNSTILE_SITE_KEY).toBeUndefined();
+  });
 });

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useLanguage } from '@/lib/i18n'
 import { api, ApiError, errorMessage, setCsrfToken, type SessionInfo } from '@/lib/registration/api'
 import { Btn, Field, inputClass, Notice } from '@/components/registration/ui'
+import { useLoginCaptcha } from '@/components/registration/Turnstile'
 
 export default function PanitiaLoginPage() {
   const router = useRouter()
@@ -15,16 +16,18 @@ export default function PanitiaLoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const captcha = useLoginCaptcha()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
     setLoading(true)
     try {
-      const s = await api<SessionInfo>('/auth/admin/login', { method: 'POST', json: { username, password } })
+      const s = await api<SessionInfo>('/auth/admin/login', { method: 'POST', json: { username, password, ...captcha.payload } })
       setCsrfToken(s.csrf_token)
       router.replace('/panitia')
     } catch (err) {
+      captcha.afterError(err)
       setError(err instanceof ApiError && err.status === 401
         ? tr('Username atau password salah.', 'Wrong username or password.')
         : errorMessage(err))
@@ -57,7 +60,8 @@ export default function PanitiaLoginPage() {
             <input id="password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
           </Field>
           {error && <Notice tone="error">{error}</Notice>}
-          <Btn type="submit" loading={loading} className="w-full">{tr('Masuk', 'Sign in')}</Btn>
+          {captcha.widget(lang)}
+          <Btn type="submit" loading={loading} disabled={captcha.waiting} className="w-full">{tr('Masuk', 'Sign in')}</Btn>
         </form>
       </div>
     </div>

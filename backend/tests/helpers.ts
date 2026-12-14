@@ -36,7 +36,10 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function setupHarness(opts: { redis?: Redis } = {}): Promise<Harness> {
+/** Captcha palsu untuk test: token "ok" lolos, selain itu gagal. */
+export const fakeCaptcha = { siteKey: "test-site-key", verify: async (token: string) => token === "ok" };
+
+export async function setupHarness(opts: { redis?: Redis; captcha?: typeof fakeCaptcha | null } = {}): Promise<Harness> {
   const url = await createTestDatabase();
   const pool = createPool(url);
   await runMigrations(pool);
@@ -72,7 +75,7 @@ export async function setupHarness(opts: { redis?: Redis } = {}): Promise<Harnes
   const env = loadEnv({
     APP_ENV: "test", NODE_ENV: "test", DATABASE_URL: url, REDIS_URL: "redis://mock", APP_ORIGINS: ORIGIN, TZ: "UTC",
   });
-  const app = await buildApp({ env, pool, redis, clock: fixedClock(() => clock.now), testHooks: hooks, logger: false });
+  const app = await buildApp({ env, pool, redis, clock: fixedClock(() => clock.now), testHooks: hooks, captcha: opts.captcha === undefined ? fakeCaptcha : opts.captcha, logger: false });
   await app.ready();
 
   return {

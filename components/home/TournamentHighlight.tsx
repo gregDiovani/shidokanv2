@@ -19,6 +19,9 @@ export default function TournamentHighlight() {
     ? tr('Pendaftaran sudah ditutup', 'Registration closed')
     : tr('Pendaftaran dibuka s.d. 15 Januari 2027', 'Registration open until 15 January 2027')
   const poster = TOURNAMENT.posters[posterIndex]
+  const slideAlt = (kind: string) => kind === 'venue'
+    ? tr(`Arena ${TOURNAMENT.name} di ${TOURNAMENT.venue}`, `${TOURNAMENT.name} arena at ${TOURNAMENT.venue}`)
+    : `Poster ${TOURNAMENT.name} ${TOURNAMENT.year}`
 
   return (
     <section className="relative overflow-hidden border-y border-crimson/30 bg-card px-4 py-20 sm:px-6 lg:px-8">
@@ -38,16 +41,16 @@ export default function TournamentHighlight() {
         {/* Poster */}
         <div className="mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
           <a
-            href={poster}
+            href={poster.src}
             target="_blank"
             rel="noopener noreferrer"
             className="group relative block aspect-[3/4] overflow-hidden rounded-lg border border-crimson/30 shadow-2xl"
-            aria-label={tr('Buka poster ukuran penuh', 'Open full-size poster')}
+            aria-label={poster.kind === 'venue' ? tr('Buka foto ukuran penuh', 'Open full-size photo') : tr('Buka poster ukuran penuh', 'Open full-size poster')}
           >
             <Image
-              key={poster}
-              src={poster}
-              alt={`Poster ${TOURNAMENT.name} ${TOURNAMENT.year}`}
+              key={poster.src}
+              src={poster.src}
+              alt={slideAlt(poster.kind)}
               fill
               sizes="(min-width: 1024px) 40vw, (min-width: 448px) 448px, 100vw"
               className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
@@ -55,11 +58,11 @@ export default function TournamentHighlight() {
           </a>
           {TOURNAMENT.posters.length > 1 && (
             <div className="mt-3 flex justify-center gap-3">
-              {TOURNAMENT.posters.map((src, i) => (
+              {TOURNAMENT.posters.map(({ src, kind }, i) => (
                 <button
                   key={src}
                   onClick={() => setPosterIndex(i)}
-                  aria-label={tr(`Poster ${i + 1}`, `Poster ${i + 1}`)}
+                  aria-label={kind === 'venue' ? tr('Foto arena', 'Arena photo') : `Poster ${i + 1}`}
                   aria-pressed={i === posterIndex}
                   className={`relative aspect-[3/4] w-14 overflow-hidden rounded-sm border-2 transition ${
                     i === posterIndex ? 'border-crimson' : 'border-transparent opacity-50 hover:opacity-100'

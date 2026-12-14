@@ -253,7 +253,7 @@ Batas `client_max_body_size` harus lebih besar dari file terbesar yang diunggah,
 
 Kenapa lewat Nginx, bukan lewat proxy Next.js:
 
-- **Rate limit login.** Backend memakai IP asli pengunjung (dari `X-Forwarded-For` Nginx) untuk membatasi percobaan login. Kalau semua request lewat Next.js, semua pengunjung bisa terlihat sebagai satu IP dan saling memblokir.
+- **Rate limit login.** Hanya login **gagal** yang dihitung (per IP dan per akun, jendela 15 menit): setelah 3 kali salah wajib captcha (Cloudflare Turnstile), setelah 10 kali salah pada satu akun (atau 30 dari satu IP) ditolak 15 menit. Backend memakai IP asli pengunjung dari `X-Forwarded-For` yang **ditimpa** Nginx (`$remote_addr`), dan hanya mempercayainya dari alamat di `TRUST_PROXY`. Kalau semua request lewat Next.js atau `TRUST_PROXY` salah, semua pengunjung terlihat sebagai satu IP dan saling memblokir. Cek di log: `remoteAddress` harus berisi IP pengunjung yang berbeda-beda.
 - **Docker.** Kalau frontend jalan di container Docker, `127.0.0.1` di dalam container bukan server host. Kalau tetap mau memakai proxy Next.js, set `BACKEND_URL` **saat build** (`next build`) ke alamat yang bisa dijangkau dari container.
 
 ### 6. Production
@@ -334,7 +334,10 @@ cd /srv/app/shidokan
 ./deploy/vps/shidokan-backend.sh status    # kondisi backend
 ./deploy/vps/shidokan-backend.sh logs      # log backend
 ./deploy/vps/shidokan-backend.sh rollback  # kembali ke versi sebelumnya
+./deploy/vps/shidokan-backend.sh captcha   # isi kunci Cloudflare Turnstile (captcha setelah 3 kali login salah)
 ```
+
+**Captcha:** buat widget gratis di dash.cloudflare.com → Turnstile → Add widget (hostname = domain situs, mode *Managed*; domain tidak perlu dipindah ke Cloudflare), lalu jalankan `captcha` dan tempel site key + secret key. Tanpa kunci, captcha nonaktif tapi batas percobaan tetap berlaku.
 
 Langkah manual di bawah ini adalah isi script tersebut, untuk referensi.
 

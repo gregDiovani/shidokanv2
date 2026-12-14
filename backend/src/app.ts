@@ -9,6 +9,7 @@ import type { AppDeps, TestHooks } from "./types";
 import { AppError } from "./lib/errors";
 import { databaseClock, type Clock } from "./lib/clock";
 import { LoginRateLimiter, SessionStore } from "./lib/session";
+import { turnstileVerifier, type CaptchaVerifier } from "./lib/captcha";
 import { originCheck } from "./modules/auth/auth.guard";
 import authRoutes from "./modules/auth/auth.route";
 import publicRoutes from "./modules/public/public.route";
@@ -21,6 +22,8 @@ export interface BuildOptions {
   redis: Redis;
   clock?: Clock;
   testHooks?: TestHooks;
+  /** Khusus test: pengganti Turnstile tanpa jaringan. */
+  captcha?: CaptchaVerifier | null;
   logger?: boolean;
 }
 
@@ -28,7 +31,7 @@ export interface BuildOptions {
 const UNAVAILABLE_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "57P01", "57P02", "57P03", "08000", "08001", "08003", "08006"]);
 
 export async function buildApp(opts: BuildOptions) {
-  if (opts.env.APP_ENV === "production" && (opts.clock || opts.testHooks)) {
+  if (opts.env.APP_ENV === "production" && (opts.clock || opts.testHooks || opts.captcha !== undefined)) {
     // Override jam dan fault injection tidak boleh ikut ke production.
     throw new Error("clock/testHooks override tidak diizinkan di production");
   }
@@ -40,6 +43,9 @@ export async function buildApp(opts: BuildOptions) {
     clock: opts.clock ?? databaseClock,
     sessions: new SessionStore(opts.redis),
     loginLimiter: new LoginRateLimiter(opts.redis),
+    captcha: opts.captcha !== undefined
+      ? opts.captcha
+      : turnstileVerifier(opts.env.TURNSTILE_SITE_KEY, opts.env.TURNSTILE_SECRET_KEY),
     testHooks: opts.testHooks ?? {},
   };
 
@@ -49,8 +55,8 @@ export async function buildApp(opts: BuildOptions) {
       // Jangan pernah log cookie, header CSRF, atau body (berisi kode akses/password).
       redact: ["req.headers.cookie", "req.headers['x-csrf-token']", "res.headers['set-cookie']"],
     },
-    // Di belakang Nginx: IP klien dari X-Forwarded-For untuk rate limit.
-    trustProxy: opts.env.APP_ENV === "staging" || opts.env.APP_ENV === "production" ? "127.0.0.1" : false,
+    // Di belakang Nginx: IP klien dari X-Forwarded-For untuk rate limit (lihat TRUST_PROXY).
+    trustProxy: opts.env.TRUST_PROXY,
     bodyLimit: 64 * 1024,
     // Field tak dikenal (harga, package_id, timestamp klien) ditolak, bukan dibuang diam-diam.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, allErrors: false } },
