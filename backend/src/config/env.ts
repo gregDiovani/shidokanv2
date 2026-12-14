@@ -17,6 +17,14 @@ export interface Env {
   RECEIPT_MAX_BYTES: number;
   /** Cookie Secure wajib di host HTTPS (staging/production). */
   COOKIE_SECURE: boolean;
+  /**
+   * Alamat proxy yang dipercaya untuk X-Forwarded-For (IP/CIDR, dipisah koma), atau false.
+   * Di k3s, Nginx host masuk lewat jaringan cluster (mis. 10.42.0.0/16), bukan 127.0.0.1.
+   */
+  TRUST_PROXY: string | false;
+  /** Cloudflare Turnstile; keduanya kosong = captcha nonaktif (batas percobaan tetap berlaku). */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -52,6 +60,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     }
   }
 
+  const behindProxy = appEnv === "staging" || appEnv === "production";
+  const trustProxy = source.TRUST_PROXY?.trim();
+  const turnstileSite = source.TURNSTILE_SITE_KEY?.trim() || undefined;
+  const turnstileSecret = source.TURNSTILE_SECRET_KEY?.trim() || undefined;
+  if (!!turnstileSite !== !!turnstileSecret) {
+    throw new Error("TURNSTILE_SITE_KEY dan TURNSTILE_SECRET_KEY harus diisi berpasangan");
+  }
+
   return {
     NODE_ENV: source.NODE_ENV ?? "development",
     APP_ENV: appEnv,
@@ -62,6 +78,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     APP_ORIGINS: origins,
     CHAOS_ENABLED: chaos,
     RECEIPT_MAX_BYTES: Number(source.RECEIPT_MAX_BYTES ?? 5 * 1024 * 1024),
-    COOKIE_SECURE: appEnv === "staging" || appEnv === "production",
+    COOKIE_SECURE: behindProxy,
+    TRUST_PROXY: trustProxy === "false" ? false : trustProxy || (behindProxy ? "127.0.0.1" : false),
+    TURNSTILE_SITE_KEY: turnstileSite,
+    TURNSTILE_SECRET_KEY: turnstileSecret,
   };
 }

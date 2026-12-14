@@ -12,6 +12,7 @@ import {
   ageRangeLabel, formatDate, formatDeadline, genderLabel, periodLabel,
 } from '@/lib/registration/format'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
+import { useLoginCaptcha } from '@/components/registration/Turnstile'
 
 export default function RegistrationPageBody({ initialEvent = null }: { initialEvent?: PublicEvent | null }) {
   const { lang } = useLanguage()
@@ -28,6 +29,7 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
   const [code, setCode] = useState('')
   const [loginError, setLoginError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const captcha = useLoginCaptcha()
 
   useEffect(() => {
     // Selalu ambil ulang di browser: data server bisa berumur sampai 30 detik (status Early Bird/tutup).
@@ -51,11 +53,12 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
     try {
       const s = await api<SessionInfo>('/auth/dojo/login', {
         method: 'POST',
-        json: { event_slug: EVENT_SLUG, dojo_id: dojoId, access_code: code.trim() },
+        json: { event_slug: EVENT_SLUG, dojo_id: dojoId, access_code: code.trim(), ...captcha.payload },
       })
       setCsrfToken(s.csrf_token)
       router.push(`${REGISTRATION_PATH}/dojo`)
     } catch (err) {
+      captcha.afterError(err)
       if (err instanceof ApiError && err.status === 401) {
         setLoginError(tr('Dojo atau kode akses salah.', 'Wrong dojo or access code.'))
       } else {
@@ -220,7 +223,8 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
                     />
                   </Field>
                   {loginError && <Notice tone="error">{loginError}</Notice>}
-                  <Btn type="submit" loading={submitting} className="w-full">
+                  {captcha.widget(lang)}
+                  <Btn type="submit" loading={submitting} disabled={captcha.waiting} className="w-full">
                     {tr('Masuk', 'Sign in')}
                   </Btn>
                 </form>

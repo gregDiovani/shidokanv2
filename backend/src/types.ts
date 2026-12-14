@@ -3,6 +3,7 @@ import type Redis from "ioredis";
 import type { Env } from "./config/env";
 import type { Clock } from "./lib/clock";
 import type { Session, SessionStore, LoginRateLimiter } from "./lib/session";
+import type { CaptchaVerifier } from "./lib/captcha";
 
 /** Hook khusus test untuk menyuntik kegagalan di tengah transaksi; tidak terhubung ke route mana pun. */
 export interface TestHooks {
@@ -16,6 +17,8 @@ export interface AppDeps {
   clock: Clock;
   sessions: SessionStore;
   loginLimiter: LoginRateLimiter;
+  /** null = captcha belum dikonfigurasi. */
+  captcha: CaptchaVerifier | null;
   testHooks: TestHooks;
 }
 

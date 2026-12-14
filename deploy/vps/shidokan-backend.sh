@@ -6,6 +6,7 @@
 #   ./shidokan-backend.sh status    kondisi pod + /health
 #   ./shidokan-backend.sh logs      log backend (Ctrl+C untuk keluar)
 #   ./shidokan-backend.sh rollback  kembali ke image sebelumnya
+#   ./shidokan-backend.sh captcha   isi/ganti kunci Cloudflare Turnstile (captcha login)
 #
 # Jalankan sebagai root di VPS. Postgres & Redis sudah ada di k3s (namespace default).
 set -euo pipefail
@@ -196,11 +197,29 @@ cmd_rollback() {
   health
 }
 
+cmd_captcha() {
+  k get secret "$APP-env" >/dev/null 2>&1 || die "secret $APP-env belum ada; jalankan dulu: $0 setup"
+  echo "Buat widget di dash.cloudflare.com -> Turnstile -> Add widget (hostname = domain situs, mode Managed)."
+  read -r -p "Site key: " site
+  read -r -s -p "Secret key (tidak tampil): " secret; echo
+  [[ -n $site && -n $secret ]] || die "site key dan secret key wajib diisi"
+  # Lewat stdin supaya secret tidak muncul di daftar proses/riwayat shell.
+  printf '{"stringData":{"TURNSTILE_SITE_KEY":"%s","TURNSTILE_SECRET_KEY":"%s"}}' "$site" "$secret" \
+    | k patch secret "$APP-env" --type merge --patch-file /dev/stdin >/dev/null
+  info "Restart bergiliran agar kunci baru terbaca"
+  k rollout restart "deploy/$APP"
+  k rollout status "deploy/$APP" --timeout=5m
+  BACKEND_POD=
+  health
+  info "Captcha aktif: muncul setelah 3 kali login salah"
+}
+
 case "${1:-}" in
   setup) cmd_setup ;;
   deploy) cmd_deploy ;;
   status) cmd_status ;;
   logs) k logs -f -l "app=$APP" -c backend --prefix --tail=100 --max-log-requests=4 ;;
   rollback) cmd_rollback ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  captcha) cmd_captcha ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
 esac
