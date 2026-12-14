@@ -26,6 +26,34 @@ async function travel(a: Agent, iso: string, dojo = h.dojo1) {
 }
 
 describe("event publik", () => {
+  it("handbook PDF: ETag + boleh di-cache, 304 bila versi sama, versi baru bila diganti", async () => {
+    const url = "/events/samurai-dream-cup-ii-2027/handbook";
+    await h.pool.query(
+      `INSERT INTO event_documents (id, event_id, kind, file_name, mime_type, file_data, updated_at)
+       VALUES ($1, $2, 'handbook', 'juklak.pdf', 'application/pdf', $3, '2026-12-01T00:00:00Z')
+       ON CONFLICT (event_id, kind) DO UPDATE SET file_data = EXCLUDED.file_data, updated_at = EXCLUDED.updated_at`,
+      [randomUUID(), h.eventId, PDF],
+    );
+    const first = await h.app.inject({ method: "GET", url });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers["cache-control"]).toBe("public, no-cache");
+    const etag = first.headers.etag as string;
+    expect(etag).toMatch(/^"hb-\d+"$/);
+
+    const again = await h.app.inject({ method: "GET", url, headers: { "if-none-match": etag } });
+    expect(again.statusCode).toBe(304);
+    expect(again.rawPayload.length).toBe(0);
+
+    await h.pool.query(`UPDATE event_documents SET updated_at = '2026-12-02T00:00:00Z' WHERE event_id = $1`, [h.eventId]);
+    const replaced = await h.app.inject({ method: "GET", url, headers: { "if-none-match": etag } });
+    expect(replaced.statusCode).toBe(200);
+    expect(replaced.headers.etag).not.toBe(etag);
+
+    // Route lain tetap tidak di-cache.
+    const ev = await h.app.inject({ method: "GET", url: "/events/samurai-dream-cup-ii-2027" });
+    expect(ev.headers["cache-control"]).toBe("no-store");
+  });
+
   it("menampilkan 46 kelas, 6 paket, dojo tanpa kode akses", async () => {
     const res = await h.app.inject({ method: "GET", url: "/events/samurai-dream-cup-ii-2027" });
     expect(res.statusCode).toBe(200);
