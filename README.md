@@ -330,13 +330,15 @@ CI hanya me-rebuild `web-shidokan`. Backend tetap di-update manual dengan langka
 ```bash
 cd /srv/app/shidokan
 ./deploy/vps/shidokan-backend.sh setup     # sekali di awal (tanya domain, nomor Redis, tanggal buka, akun panitia)
-./deploy/vps/shidokan-backend.sh deploy    # setiap rilis: pull, backup, build, deploy, migrasi, cek /health
+./deploy/vps/shidokan-backend.sh deploy    # setiap rilis: pull, backup, build, deploy bergiliran, cek /health
 ./deploy/vps/shidokan-backend.sh status    # kondisi backend
 ./deploy/vps/shidokan-backend.sh logs      # log backend
 ./deploy/vps/shidokan-backend.sh rollback  # kembali ke versi sebelumnya
 ```
 
 Langkah manual di bawah ini adalah isi script tersebut, untuk referensi.
+
+**Ketahanan:** backend berjalan **2 replika** dengan rolling update (`maxUnavailable: 0`), jadi deploy tidak memutus layanan dan satu pod yang crash tidak membuat backend mati. Migrasi berjalan otomatis di **initContainer** setiap pod start, sebelum pod menerima traffic; advisory lock di Postgres membuat dua pod tidak memigrasi bersamaan. Bila migrasi gagal, pod baru tidak pernah ready dan versi lama tetap melayani. `preStop` 5 detik memberi waktu request yang sedang berjalan selesai. Liveness hanya cek port (TCP), supaya Postgres/Redis yang down tidak memicu restart berulang; readiness tetap memakai `/health`.
 
 Di VPS, Postgres dan Redis berjalan di k3s (namespace `default`, service `postgres` dan `redis`, tipe ClusterIP), dengan backup harian dari CronJob `postgres-backup`. Backend ikut dijalankan di k3s memakai [deploy/k8s/shidokan-backend.yaml](deploy/k8s/shidokan-backend.yaml), jadi port database tidak perlu dibuka ke luar.
 
@@ -368,14 +370,15 @@ kubectl apply --dry-run=server -f deploy/k8s/shidokan-backend.yaml
 kubectl apply -f deploy/k8s/shidokan-backend.yaml
 kubectl rollout status deploy/shidokan-backend
 
-# 6. Isi database (sekali)
-B="kubectl exec deploy/shidokan-backend --"
-$B node dist/scripts/migrate.js --confirm-db=shidokan_prod
+# 6. Isi database (sekali). Migrasi sudah jalan otomatis di initContainer.
+#    Pakai SATU pod yang sama untuk semua langkah (ada 2 replika), supaya kubectl cp menemukan file-nya.
+POD=$(kubectl get pod -l app=shidokan-backend --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+B="kubectl exec $POD --"
 $B node dist/scripts/seed-master.js --registration-start=<ISO UTC> --confirm-db=shidokan_prod
 $B node dist/scripts/seed-dojos.js --out=/tmp/kode-akses.csv --confirm-db=shidokan_prod
-kubectl cp default/$(kubectl get pod -l app=shidokan-backend -o name | cut -d/ -f2):/tmp/kode-akses.csv /root/rahasia/kode-akses.csv
+kubectl cp default/$POD:/tmp/kode-akses.csv /root/rahasia/kode-akses.csv
 $B rm /tmp/kode-akses.csv
-kubectl exec deploy/shidokan-backend -- env ADMIN_USERNAME=admin ADMIN_NAME="Panitia" \
+$B env ADMIN_USERNAME=admin ADMIN_NAME="Panitia" \
   ADMIN_PASSWORD='<min 12 karakter>' ADMIN_ROLE=2 node dist/scripts/create-admin.js --confirm-db=shidokan_prod
 
 # 7. Cek dari host
@@ -391,8 +394,9 @@ cd /srv/app/shidokan && git pull
 kubectl create job --from=cronjob/postgres-backup pre-deploy-$(date +%Y%m%d%H%M)   # backup dulu
 docker build -t shidokan-backend:latest backend
 docker save shidokan-backend:latest | k3s ctr images import -
-kubectl rollout restart deploy/shidokan-backend && kubectl rollout status deploy/shidokan-backend
-kubectl exec deploy/shidokan-backend -- node dist/scripts/migrate.js --confirm-db=shidokan_prod
+kubectl rollout restart deploy/shidokan-backend && kubectl rollout status deploy/shidokan-backend   # migrasi otomatis
 ```
 
-Rollback cepat: `kubectl rollout undo deploy/shidokan-backend` hanya berguna bila image lama masih bertag berbeda; cara paling aman adalah checkout commit sebelumnya lalu ulangi build + impor + restart. Migrasi bersifat aditif, jadi tidak perlu dibatalkan.
+Rollback cepat: `kubectl rollout undo deploy/shidokan-backend` hanya berguna bila image lama masih bertag berbeda (script memberi tag per commit); cara paling aman adalah checkout commit sebelumnya lalu ulangi build + impor + restart. Migrasi bersifat aditif, jadi tidak perlu dibatalkan.
+
+**Hindari deploy backend di hari deadline** (sekitar 31 Des–1 Jan dan 15–16 Jan): merge ke `master` langsung memicu deploy otomatis dari CI.

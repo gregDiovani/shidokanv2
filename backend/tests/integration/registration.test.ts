@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
-import { athleteBody, DECL, loginAdmin, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
+import { athleteBody, createTestDatabase, DECL, loginAdmin, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
+import { createPool } from "../../src/config/db";
+import { runMigrations } from "../../src/db/migrate";
 
 let h: Harness;
 beforeAll(async () => { h = await setupHarness(); });
@@ -376,5 +378,24 @@ describe("edit, upgrade, dan konkurensi", () => {
     wb.getWorksheet("Daftar Peserta")!.eachRow((r) => names.push(r.getCell(2).value));
     expect(names).toContain(budi.full_name);
     expect([401, 403]).toContain((await a.inject("GET", url)).statusCode);
+  });
+});
+
+describe("migrasi", () => {
+  test("dua pod migrasi bersamaan di database kosong: keduanya sukses, skema dibuat sekali", async () => {
+    // Meniru initContainer dua replika yang start bersamaan: masing-masing punya pool sendiri.
+    const url = await createTestDatabase();
+    const pods = [createPool(url), createPool(url)];
+    try {
+      const results = await Promise.all(pods.map((p) => runMigrations(p)));
+      expect(results.sort()).toEqual(["applied", "skipped"]);
+      const { rows } = await pods[0].query(
+        `SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'payments' AND column_name = 'deleted_at'`,
+      );
+      expect(rows[0].n).toBe(1);
+      expect(await runMigrations(pods[1])).toBe("skipped");
+    } finally {
+      await Promise.all(pods.map((p) => p.end()));
+    }
   });
 });

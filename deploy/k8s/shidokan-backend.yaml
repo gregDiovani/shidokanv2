@@ -10,9 +10,14 @@ metadata:
   namespace: default
   labels: { app: shidokan-backend }
 spec:
-  replicas: 1
-  # Recreate: rate-limit & sesi ada di Redis, tapi satu pod saja membuat migrasi/deploy mudah dipahami.
-  strategy: { type: Recreate }
+  # Dua pod: bila satu crash/restart, yang lain tetap melayani. Aman karena sesi & rate limit di Redis
+  # dan idempotensi di Postgres; tidak ada state di memori pod.
+  replicas: 2
+  # Pod baru harus ready dulu sebelum pod lama dimatikan -> deploy tanpa jeda.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  minReadySeconds: 5
   selector:
     matchLabels: { app: shidokan-backend }
   template:
@@ -23,6 +28,27 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+      # Lebih lama dari preStop + request terpanjang (upload bukti transfer).
+      terminationGracePeriodSeconds: 40
+      # Migrasi jalan sebelum pod menerima traffic, jadi kode baru tidak pernah berjalan tanpa kolom barunya.
+      # Patch aditif: pod lama tetap normal di skema baru. Advisory lock membuat migrasi antar-pod bergiliran.
+      initContainers:
+        - name: migrate
+          image: shidokan-backend:latest
+          imagePullPolicy: Never
+          command: [node, dist/scripts/migrate.js, --confirm-db=shidokan_prod]
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: APP_ENV, value: production }
+            - { name: TZ, value: UTC }
+          envFrom:
+            - secretRef: { name: shidokan-backend-env }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
       containers:
         - name: backend
           image: shidokan-backend:latest
@@ -39,12 +65,19 @@ spec:
           envFrom:
             # DATABASE_URL, REDIS_URL, APP_ORIGINS
             - secretRef: { name: shidokan-backend-env }
+          lifecycle:
+            # Beri waktu Service mencabut pod ini dari tujuan traffic sebelum server berhenti,
+            # supaya request baru tidak jatuh ke pod yang sedang dimatikan.
+            preStop:
+              exec: { command: [sleep, "5"] }
           readinessProbe:
             httpGet: { path: /health, port: 4000 }
             initialDelaySeconds: 5
-            periodSeconds: 10
+            periodSeconds: 5
+          # Liveness hanya cek proses masih menjawab (TCP), bukan /health: bila Postgres/Redis down,
+          # me-restart backend tidak menolong dan hanya membuat restart berulang.
           livenessProbe:
-            httpGet: { path: /health, port: 4000 }
+            tcpSocket: { port: 4000 }
             initialDelaySeconds: 20
             periodSeconds: 30
             failureThreshold: 3
