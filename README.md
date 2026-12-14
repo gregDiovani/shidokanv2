@@ -20,10 +20,13 @@ Panduan warna dan komponen ada di [THEME.md](THEME.md).
 
 | URL | Untuk siapa | Isi |
 |---|---|---|
-| `/pendaftaran` | Publik | Info event, kelas, biaya, login pelatih dojo |
-| `/pendaftaran/dojo` | Pelatih dojo | Tambah/ubah/hapus atlet, upload bukti transfer |
-| `/panitia/login`, `/panitia` | Panitia | Rekap semua dojo, filter, unduh Excel, tambah dojo |
-| `/panitia/dojo/[id]` | Panitia | Detail atlet dan bukti transfer satu dojo, reset kode akses |
+| `/pendaftaran` | Publik | Info event, kelas, biaya, login pelatih dojo, link ke juklak |
+| `/pendaftaran/juklak` | Publik | Ringkasan kategori/kelas, biaya, rekening (dari DB) + unduh Technical Handbook (PDF) |
+| `/pendaftaran/dojo` | Pelatih dojo | Tambah/ubah/hapus atlet, ubah kontak dojo, upload bukti transfer |
+| `/panitia/login`, `/panitia` | Panitia | Rekap semua dojo, filter, unduh Excel, tambah dojo, unggah Technical Handbook (PDF) |
+| `/panitia/dojo/[id]` | Panitia | Detail atlet dan bukti transfer satu dojo, ubah kontak, reset kode akses |
+
+Isi juklak (kategori, kelas, biaya) diambil dari database event, jadi otomatis ikut berubah saat master data diperbarui. File Technical Handbook (PDF) diunggah panitia lewat halaman `/panitia` (disimpan di tabel `event_documents`), lalu bisa diunduh publik di `/pendaftaran/juklak`.
 
 Frontend memanggil backend lewat path **`/api/...`**:
 
@@ -36,7 +39,7 @@ Frontend memanggil backend lewat path **`/api/...`**:
 
 | Script | Isi | Local | Staging | Production |
 |---|---|---|---|---|
-| `migrate` | Membuat tabel | ✓ | ✓ | ✓ |
+| `migrate` | Membuat tabel + patch kolom tambahan (idempoten) | ✓ | ✓ | ✓ |
 | `seed-master` | Event, kelas pertandingan, harga, rekening ([master-data.ts](backend/src/db/master-data.ts)) | ✓ | ✓ | ✓ |
 | `seed-dojos` | 19 dojo resmi dari Technical Handbook + pendaftaran ke event ([dojo-data.ts](backend/src/db/dojo-data.ts)) | ✓ | ✓ | ✓ |
 | `seed-demo` | 3 atlet dummy di dojo D01 dan D02 | ✓ | ✓ | ✗ ditolak |
@@ -44,7 +47,7 @@ Frontend memanggil backend lewat path **`/api/...`**:
 
 Urutan menjalankan: **migrate → seed-master → seed-dojos → (seed-demo) → admin**.
 
-Semua seed aman dijalankan ulang dan tidak membuat data ganda.
+Semua seed aman dijalankan ulang dan tidak membuat data ganda. `migrate` juga aman diulang: selain membuat tabel di database baru, ia menerapkan patch kolom tambahan (mis. kolom `email` pada tabel dojo) dengan `ADD COLUMN IF NOT EXISTS`. **Di server yang databasenya sudah ada, jalankan ulang `migrate` setelah update agar kolom baru ikut dibuat.**
 
 **Kode akses dojo:**
 
@@ -52,7 +55,10 @@ Semua seed aman dijalankan ulang dan tidak membuat data ganda.
 - Di staging/production, kodenya acak dan **hanya ditulis ke file** (`--out=`), tidak ke layar atau log. Bagikan ke pelatih lewat jalur pribadi, lalu hapus file tersebut.
 - Dojo yang sudah terdaftar tidak dibuatkan kode baru. Untuk mengganti kode, pakai tombol **Reset kode** di `/panitia/dojo/[id]`.
 
-**Kontak pelatih** (kota, nama, no. HP) tidak ada di handbook, jadi awalnya diisi `-`. Untuk mengisinya, siapkan CSV (simpan di luar repo karena berisi data pribadi):
+**Kontak dojo** (nama instruktur/kepala dojo, kota, no. WhatsApp, email) tidak ada di handbook, jadi awalnya kosong. Bisa diisi dua cara:
+
+- **Dari aplikasi:** pelatih lewat tombol **Ubah kontak** di dashboard dojo, atau panitia lewat **Ubah kontak** di `/panitia/dojo/[id]`.
+- **Massal lewat CSV** (kota, nama, no. HP; simpan di luar repo karena berisi data pribadi):
 
 ```csv
 dojo_code,city,coach_name,phone
@@ -220,12 +226,14 @@ location /api/ {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
-    client_max_body_size 6m;                    # bukti transfer maksimal 5 MB
+    client_max_body_size 21m;                   # PDF juklak maks. 20 MB; bukti transfer tetap dibatasi 5 MB oleh backend
 }
 location / {
     proxy_pass http://127.0.0.1:3002;
 }
 ```
+
+Batas `client_max_body_size` harus lebih besar dari file terbesar yang diunggah, yaitu PDF Technical Handbook (backend menerima sampai 20 MB). Kalau terlalu kecil, Nginx menolak upload dengan error 413 sebelum request sampai ke backend. Batas per jenis file tetap dijaga backend: bukti transfer 5 MB, body JSON 64 KB.
 
 Kenapa lewat Nginx, bukan lewat proxy Next.js:
 

@@ -1,19 +1,35 @@
 import { randomUUID } from "node:crypto";
-import { athleteBody, DECL, loginDojo, setupHarness, type Harness } from "../helpers";
+import { athleteBody, DECL, loginDojo, multipart, PDF, setupHarness, type Agent, type Harness } from "../helpers";
 
 let h: Harness;
 beforeAll(async () => { h = await setupHarness(); });
 afterAll(async () => { await h.close(); });
-beforeEach(() => { h.clock.now = new Date("2026-12-28T03:30:00Z"); h.hooks.afterCategoriesWritten = undefined; });
+beforeEach(async () => {
+  h.clock.now = new Date("2026-12-28T03:30:00Z");
+  h.hooks.afterCategoriesWritten = undefined;
+  // Reset batas percobaan login agar banyaknya login antar-test tidak memicu 429.
+  const keys = await h.redis.keys("rl:login:*");
+  if (keys.length) await h.redis.del(...keys);
+});
 
 const count = async (sql: string, params: unknown[] = []) => Number((await h.pool.query(sql, params)).rows[0].n);
 
+/**
+ * Pindahkan jam palsu lalu login ulang dengan agent yang sama.
+ * Sesi pelatih berlaku maksimal 24 jam sejak login, jadi lompatan berhari-hari membuat sesi lama
+ * kedaluwarsa (perilaku yang benar). Di dunia nyata pelatih juga login ulang.
+ */
+async function travel(a: Agent, iso: string, dojo = h.dojo1) {
+  h.clock.now = new Date(iso);
+  Object.assign(a, await loginDojo(h, dojo));
+}
+
 describe("event publik", () => {
-  it("menampilkan 45 kelas, 6 paket, dojo tanpa kode akses", async () => {
+  it("menampilkan 46 kelas, 6 paket, dojo tanpa kode akses", async () => {
     const res = await h.app.inject({ method: "GET", url: "/events/samurai-dream-cup-ii-2027" });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.categories.flatMap((c: any) => c.classes)).toHaveLength(45);
+    expect(body.categories.flatMap((c: any) => c.classes)).toHaveLength(46);
     expect(body.packages).toHaveLength(6);
     expect(body.payment_instructions).toContain("0059692771");
     expect(JSON.stringify(body)).not.toContain(h.dojo1.code);
@@ -22,16 +38,13 @@ describe("event publik", () => {
 });
 
 describe("pendaftaran atlet", () => {
-  it("menolak tanpa pernyataan lengkap dan tidak menyimpan apa pun", async () => {
+  it("atlet tidak butuh pernyataan; declarations_accepted_at tetap null sebelum bukti transfer", async () => {
     const a = await loginDojo(h);
-    const res = await a.inject("POST", "/dojo/athletes", athleteBody(h, { declarations: { ...DECL, handbook: false } }));
-    expect(res.statusCode).toBe(400);
-    expect(res.json().code).toBe("DECLARATIONS_REQUIRED");
-    const res2 = await a.inject("POST", "/dojo/athletes", { ...athleteBody(h), declarations: undefined });
-    expect(res2.statusCode).toBe(400);
-    expect(await count(`SELECT count(*) n FROM athletes`)).toBe(0);
+    const res = await a.inject("POST", "/dojo/athletes", { ...athleteBody(h), declarations: undefined });
+    expect(res.statusCode).toBe(201);
     const dr = await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [h.dojo1.registrationId]);
     expect(dr.rows[0].declarations_accepted_at).toBeNull();
+    await a.inject("DELETE", `/dojo/athletes/${res.json().athlete.id}`, { version: 1 });
   });
 
   it("menolak harga/paket/timestamp dari klien", async () => {
@@ -42,13 +55,12 @@ describe("pendaftaran atlet", () => {
     }
   });
 
-  it("Early Bird 1 kategori = PK01 300000, waktu persetujuan dari server", async () => {
+  it("Early Bird 1 kategori = PK01 300000", async () => {
     const a = await loginDojo(h);
     const res = await a.inject("POST", "/dojo/athletes", athleteBody(h));
     expect(res.statusCode).toBe(201);
     expect(res.json().athlete.package).toMatchObject({ id: h.ids.packages.EB1, fee: 300000, pricing_type: 1 });
-    const dr = await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [h.dojo1.registrationId]);
-    expect(dr.rows[0].declarations_accepted_at.toISOString()).toBe("2026-12-28T03:30:00.000Z");
+    await a.inject("DELETE", `/dojo/athletes/${res.json().athlete.id}`, { version: 1 });
   });
 
   it("retry create idempoten (berurutan dan bersamaan), tidak reprice", async () => {
@@ -56,7 +68,7 @@ describe("pendaftaran atlet", () => {
     const body = athleteBody(h, { full_name: "Idem" });
     const [r1, r2] = await Promise.all([a.inject("POST", "/dojo/athletes", body), a.inject("POST", "/dojo/athletes", body)]);
     expect([r1.statusCode, r2.statusCode].sort()).toEqual([200, 201]);
-    h.clock.now = new Date("2027-01-05T00:00:00Z"); // periode Normal
+    await travel(a, "2027-01-05T00:00:00Z"); // periode Normal
     const r3 = await a.inject("POST", "/dojo/athletes", body);
     expect(r3.statusCode).toBe(200);
     expect(r3.json().athlete.package.fee).toBe(300000);
@@ -69,9 +81,9 @@ describe("pendaftaran atlet", () => {
 
   it("batas Early Bird eksklusif", async () => {
     const a = await loginDojo(h);
-    h.clock.now = new Date("2026-12-31T16:59:59.999Z");
+    await travel(a, "2026-12-31T16:59:59.999Z");
     expect((await a.inject("POST", "/dojo/athletes", athleteBody(h))).json().athlete.package.pricing_type).toBe(1);
-    h.clock.now = new Date("2026-12-31T17:00:00.000Z");
+    await travel(a, "2026-12-31T17:00:00.000Z");
     const n = await a.inject("POST", "/dojo/athletes", athleteBody(h));
     expect(n.json().athlete.package).toMatchObject({ pricing_type: 2, fee: 350000, includes_tshirt: false });
     expect(n.json().athlete.tshirt_size).toBeNull();
@@ -115,6 +127,40 @@ describe("pendaftaran atlet", () => {
   });
 });
 
+describe("bukti transfer & pernyataan", () => {
+  function uploadBody(fields: Record<string, string>) {
+    const { payload, contentType } = multipart(fields, { name: "bukti.pdf", data: PDF, type: "application/pdf" });
+    return { payload, headers: { "content-type": contentType } };
+  }
+
+  it("upload bukti tidak butuh pernyataan", async () => {
+    const a = await loginDojo(h);
+    const reg = h.dojo1.registrationId;
+    await h.pool.query(`UPDATE dojo_registrations SET declarations_accepted_at = NULL WHERE id = $1`, [reg]);
+    const ok = uploadBody({ id: randomUUID() });
+    const r = await a.inject("POST", "/dojo/payments", ok.payload, ok.headers);
+    expect(r.statusCode).toBe(201);
+    // Upload tidak menyentuh pernyataan.
+    expect((await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [reg])).rows[0].declarations_accepted_at).toBeNull();
+  });
+
+  it("pernyataan: kotak sendiri, wajib ketiganya, mencatat waktu server", async () => {
+    const a = await loginDojo(h);
+    const reg = h.dojo1.registrationId;
+    await h.pool.query(`UPDATE dojo_registrations SET declarations_accepted_at = NULL WHERE id = $1`, [reg]);
+
+    const bad = await a.inject("POST", "/dojo/declarations", { ...DECL, handbook: false });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe("DECLARATIONS_REQUIRED");
+    expect((await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [reg])).rows[0].declarations_accepted_at).toBeNull();
+
+    const ok = await a.inject("POST", "/dojo/declarations", DECL);
+    expect(ok.statusCode).toBe(200);
+    expect((await h.pool.query(`SELECT declarations_accepted_at FROM dojo_registrations WHERE id = $1`, [reg])).rows[0].declarations_accepted_at.toISOString())
+      .toBe("2026-12-28T03:30:00.000Z");
+  });
+});
+
 describe("edit, upgrade, dan konkurensi", () => {
   async function createBudi(a: any) {
     const body = athleteBody(h, { full_name: `Budi ${randomUUID().slice(0, 4)}` });
@@ -128,7 +174,7 @@ describe("edit, upgrade, dan konkurensi", () => {
   it("tambah Kata di periode Normal: perlu konfirmasi, lalu PK01 -> PK05 (600000)", async () => {
     const a = await loginDojo(h);
     const budi = await createBudi(a);
-    h.clock.now = new Date("2027-01-05T01:45:00Z");
+    await travel(a, "2027-01-05T01:45:00Z");
     const patch = { version: budi.version, categories: [kumite(), kata()], declarations: DECL };
     const q = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, patch);
     expect(q.statusCode).toBe(409);
@@ -142,14 +188,14 @@ describe("edit, upgrade, dan konkurensi", () => {
 
   it("upgrade berurutan Dec 25 -> Dec 28 -> Jan 5: 300000 -> 500000 -> 750000", async () => {
     const a = await loginDojo(h);
-    h.clock.now = new Date("2026-12-25T02:00:00Z");
+    await travel(a, "2026-12-25T02:00:00Z");
     const budi = await createBudi(a);
-    h.clock.now = new Date("2026-12-28T02:00:00Z");
+    await travel(a, "2026-12-28T02:00:00Z");
     const s1 = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
       version: 1, categories: [kumite(), kata()], declarations: DECL, confirmed_fee: 500000,
     });
     expect(s1.json().quote).toMatchObject({ new_fee: 500000, difference: 200000 });
-    h.clock.now = new Date("2027-01-05T02:00:00Z");
+    await travel(a, "2027-01-05T02:00:00Z");
     const s2 = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
       version: 2, categories: [kumite(), kata(), kb()], declarations: DECL, confirmed_fee: 750000,
     });
@@ -159,7 +205,7 @@ describe("edit, upgrade, dan konkurensi", () => {
   it("edit berat/nama di Normal mempertahankan Early Bird tanpa konfirmasi", async () => {
     const a = await loginDojo(h);
     const budi = await createBudi(a);
-    h.clock.now = new Date("2027-01-05T00:00:00Z");
+    await travel(a, "2027-01-05T00:00:00Z");
     const res = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 57.5, declarations: DECL });
     expect(res.statusCode).toBe(200);
     expect(res.json().athlete.package.id).toBe(h.ids.packages.EB1);
@@ -169,7 +215,7 @@ describe("edit, upgrade, dan konkurensi", () => {
   it("hapus satu disiplin mempertahankan tier (proposed): EB2 -> EB1", async () => {
     const a = await loginDojo(h);
     const created = (await a.inject("POST", "/dojo/athletes", athleteBody(h, { categories: [kumite(), kata()] }))).json().athlete;
-    h.clock.now = new Date("2027-01-05T00:00:00Z");
+    await travel(a, "2027-01-05T00:00:00Z");
     const res = await a.inject("PATCH", `/dojo/athletes/${created.id}`, {
       version: 1, categories: [kumite()], declarations: DECL, confirmed_fee: 300000,
     });
@@ -179,10 +225,10 @@ describe("edit, upgrade, dan konkurensi", () => {
   it("quote basi di cutoff ditolak 409", async () => {
     const a = await loginDojo(h);
     const budi = await createBudi(a);
-    h.clock.now = new Date("2026-12-31T16:59:00Z");
+    await travel(a, "2026-12-31T16:59:00Z");
     const q = await a.inject("POST", `/dojo/athletes/${budi.id}/quote`, { version: 1, categories: [kumite(), kata()] });
     expect(q.json().quote.new_fee).toBe(500000);
-    h.clock.now = new Date("2026-12-31T17:00:00Z");
+    await travel(a, "2026-12-31T17:00:00Z");
     const res = await a.inject("PATCH", `/dojo/athletes/${budi.id}`, {
       version: 1, categories: [kumite(), kata()], declarations: DECL, confirmed_fee: 500000,
     });
@@ -232,7 +278,7 @@ describe("edit, upgrade, dan konkurensi", () => {
   it("setelah tutup: mutasi ditolak, dashboard tetap bisa dibaca", async () => {
     const a = await loginDojo(h);
     const budi = await createBudi(a);
-    h.clock.now = new Date("2027-01-15T17:00:00Z");
+    await travel(a, "2027-01-15T17:00:00Z");
     expect((await a.inject("POST", "/dojo/athletes", athleteBody(h))).json().code).toBe("REGISTRATION_CLOSED");
     expect((await a.inject("PATCH", `/dojo/athletes/${budi.id}`, { version: 1, weight: 50, declarations: DECL })).statusCode).toBe(403);
     expect((await a.inject("DELETE", `/dojo/athletes/${budi.id}`, { version: 1, declarations: DECL })).statusCode).toBe(403);
