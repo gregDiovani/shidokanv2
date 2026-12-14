@@ -38,7 +38,7 @@ export async function buildEventReport(pool: Pool, eventId: string): Promise<Buf
     [eventId],
   );
   const dojos = await pool.query(
-    `SELECT d.dojo_code, d.name, d.city, d.coach_name, d.phone, dr.declarations_accepted_at,
+    `SELECT d.dojo_code, d.name, d.city, d.coach_name, d.phone, d.email, dr.declarations_accepted_at,
             (SELECT count(*) FROM athletes a WHERE a.dojo_registration_id = dr.id)::int AS athletes,
             (SELECT coalesce(sum(p.price),0) FROM athletes a JOIN event_pricing_packages p ON p.id = a.pricing_package_id
               WHERE a.dojo_registration_id = dr.id)::bigint AS registration_fee,
@@ -77,7 +77,8 @@ export async function buildEventReport(pool: Pool, eventId: string): Promise<Buf
   s3.columns = [
     { header: "Kode", key: "dojo_code", width: 12 }, { header: "Dojo", key: "name", width: 28 },
     { header: "Kota", key: "city", width: 16 }, { header: "Pelatih", key: "coach_name", width: 22 },
-    { header: "Telepon", key: "phone", width: 16 }, { header: "Atlet", key: "athletes", width: 8 },
+    { header: "Telepon", key: "phone", width: 16 }, { header: "Email", key: "email", width: 24 },
+    { header: "Atlet", key: "athletes", width: 8 },
     { header: "Total biaya pendaftaran (IDR)", key: "registration_fee", width: 26 },
     { header: "Jml bukti transfer", key: "receipts", width: 18 },
     { header: "Pernyataan disetujui (WIB)", key: "declarations_accepted_at", width: 24 },

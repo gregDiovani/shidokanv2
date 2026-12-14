@@ -61,11 +61,13 @@ describe("usia dan kelas", () => {
     expect(isValidDateString("2026-02-30")).toBe(false);
     expect(isValidDateString("2026-02-28")).toBe(true);
   });
-  it("total 45 kelas: 24 Kumite + 3 Kata + 18 Kickboxing", () => {
-    expect([KUMITE.length, KATA.length, KICKBOXING.length]).toEqual([24, 3, 18]);
+  it("total 46 kelas: 24 Kumite + 3 Kata + 19 Kickboxing", () => {
+    expect([KUMITE.length, KATA.length, KICKBOXING.length]).toEqual([24, 3, 19]);
   });
-  it("Kickboxing mulai usia 15; Kumite & Kata mulai 6", () => {
-    expect(Math.min(...KICKBOXING.map((r) => r[3]))).toBe(15);
+  it("Kickboxing 15+ kecuali kelas anak KB0 (6–15); Kumite & Kata mulai 6", () => {
+    const kb0 = KICKBOXING.find((r) => r[0] === "KB0")!;
+    expect([kb0[3], kb0[4]]).toEqual([6, 15]);
+    expect(Math.min(...KICKBOXING.filter((r) => r[0] !== "KB0").map((r) => r[3]))).toBe(15);
     expect(Math.min(...KUMITE.map((r) => r[3]))).toBe(6);
     expect(Math.min(...KATA.map((r) => r[3]))).toBe(6);
   });
@@ -75,7 +77,7 @@ describe("usia dan kelas", () => {
     const c7 = KUMITE.find((r) => r[0] === "7")!;
     expect([c7[5], c7[6]]).toEqual([45, null]);
   });
-  it("filter usia/gender untuk seluruh 45 kelas", () => {
+  it("filter usia/gender untuk seluruh 46 kelas", () => {
     for (const [, , gender, minAge, maxAge] of [...KUMITE, ...KATA, ...KICKBOXING]) {
       const rule = { gender, min_age: minAge, max_age: maxAge, is_active: true };
       const g = gender === 0 ? 1 : gender;

@@ -7,7 +7,7 @@ type Db = Pool | PoolClient;
 export async function loadRoster(db: Db, dojoRegistrationId: string, now: Date) {
   const reg = await db.query(
     `SELECT dr.id, dr.event_id, dr.dojo_id, dr.version, dr.access_enabled, dr.declarations_accepted_at,
-            d.dojo_code, d.name AS dojo_name, d.city, d.coach_name, d.phone,
+            d.dojo_code, d.name AS dojo_name, d.city, d.coach_name, d.phone, d.email,
             e.name AS event_name, e.slug, e.event_date, e.registration_start, e.registration_end,
             e.early_bird_end, e.age_reference_date, e.payment_instructions
        FROM dojo_registrations dr
@@ -110,7 +110,7 @@ export async function loadRoster(db: Db, dojoRegistrationId: string, now: Date) 
       server_time: now,
       period: currentPeriod(r, now),
     },
-    dojo: { id: r.dojo_id, dojo_code: r.dojo_code, name: r.dojo_name, city: r.city, coach_name: r.coach_name, phone: r.phone },
+    dojo: { id: r.dojo_id, dojo_code: r.dojo_code, name: r.dojo_name, city: r.city, coach_name: r.coach_name, phone: r.phone, email: r.email },
     registration: {
       id: r.id,
       version: r.version,

@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, Download, FileText, KeyRound, Power } from 'lucide-react'
+import { ArrowLeft, Download, FileText, KeyRound, Pencil, Power } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { api, API_BASE, errorMessage, type Roster } from '@/lib/registration/api'
 import { ageOn, formatDate, formatDeadline, formatSize, genderLabel, pricingTypeLabel, rupiah } from '@/lib/registration/format'
-import { Badge, Btn, Eyebrow, LoadingScreen, Modal, Notice, Stat } from '@/components/registration/ui'
+import { Badge, Btn, DisciplineBadge, Eyebrow, LoadingScreen, Modal, Notice, Stat } from '@/components/registration/ui'
 import PanitiaShell, { useAdminRole } from '@/components/registration/PanitiaShell'
 import AccessCodeNotice from '@/components/registration/AccessCodeNotice'
+import ContactForm from '@/components/registration/ContactForm'
 
 export default function PanitiaDojoPage() {
   return (
@@ -29,6 +30,7 @@ function DojoDetail() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [newCode, setNewCode] = useState<string | null>(null)
+  const [editingContact, setEditingContact] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -89,7 +91,7 @@ function DojoDetail() {
           <Eyebrow>{roster.dojo.dojo_code}</Eyebrow>
           <h1 className="font-display text-4xl font-bold uppercase leading-[1.05]">{roster.dojo.name}</h1>
           <p className="mt-2 text-muted-foreground">
-            {roster.dojo.city} · {roster.dojo.coach_name} · {roster.dojo.phone}
+            {[roster.dojo.coach_name, roster.dojo.city, roster.dojo.phone, roster.dojo.email].filter((v) => v && v !== '-').join(' · ') || tr('Kontak belum diisi', 'Contact not filled')}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {roster.registration.access_enabled ? <Badge tone="crimson">{tr('Akses aktif', 'Access enabled')}</Badge> : <Badge>{tr('Akses nonaktif', 'Access disabled')}</Badge>}
@@ -100,14 +102,17 @@ function DojoDetail() {
             </Badge>
           </div>
         </div>
-        {role >= 2 && (
-          <div className="flex flex-wrap gap-3">
-            <Btn variant="outline" onClick={resetCode} loading={busy}><KeyRound size={16} /> {tr('Reset kode', 'Reset code')}</Btn>
-            <Btn variant="ghost" onClick={toggleAccess} disabled={busy}>
-              <Power size={16} /> {roster.registration.access_enabled ? tr('Nonaktifkan', 'Disable') : tr('Aktifkan', 'Enable')}
-            </Btn>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-3">
+          <Btn variant="ghost" onClick={() => setEditingContact(true)}><Pencil size={16} /> {tr('Ubah kontak', 'Edit contact')}</Btn>
+          {role >= 2 && (
+            <>
+              <Btn variant="outline" onClick={resetCode} loading={busy}><KeyRound size={16} /> {tr('Reset kode', 'Reset code')}</Btn>
+              <Btn variant="ghost" onClick={toggleAccess} disabled={busy}>
+                <Power size={16} /> {roster.registration.access_enabled ? tr('Nonaktifkan', 'Disable') : tr('Aktifkan', 'Enable')}
+              </Btn>
+            </>
+          )}
+        </div>
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
@@ -147,7 +152,12 @@ function DojoDetail() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1.5">
-                          {a.categories.map((c) => <Badge key={c.id} tone="crimson">{c.category_code} · {c.class_code} {c.class_name}</Badge>)}
+                          {a.categories.map((c) => (
+                            <DisciplineBadge key={c.id} discipline={c.category_code}>
+                              <span className="font-bold">{c.category_name}</span>
+                              <span className="ml-1.5 opacity-70">{c.class_code} {c.class_name}</span>
+                            </DisciplineBadge>
+                          ))}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -187,6 +197,18 @@ function DojoDetail() {
 
       <Modal open={newCode !== null} onClose={() => setNewCode(null)} title={tr('Kode Akses Baru', 'New Access Code')}>
         {newCode && <AccessCodeNotice code={newCode} dojoName={roster.dojo.name} />}
+      </Modal>
+
+      <Modal open={editingContact} onClose={() => setEditingContact(false)} title={tr('Ubah Kontak Dojo', 'Edit Dojo Contact')} wide>
+        <ContactForm
+          endpoint={`/admin/dojos/${roster.dojo.id}`}
+          initial={{ coach_name: roster.dojo.coach_name, phone: roster.dojo.phone, email: roster.dojo.email, city: roster.dojo.city }}
+          onCancel={() => setEditingContact(false)}
+          onSaved={async () => {
+            setEditingContact(false)
+            await load()
+          }}
+        />
       </Modal>
     </div>
   )

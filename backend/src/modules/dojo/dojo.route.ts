@@ -6,8 +6,9 @@ import { detectReceiptMime, sanitizeFileName } from "../../lib/domain";
 import { authenticate } from "../auth/auth.guard";
 import { AthleteService } from "./athlete.service";
 import { PaymentService, sendReceipt } from "./payment.service";
+import { contactBodySchema, updateDojoContact } from "./contact";
 import { loadRoster } from "./roster.repository";
-import { createAthleteSchema, deleteAthleteSchema, idParam, quoteAthleteSchema, updateAthleteSchema } from "./dojo.schema";
+import { acceptDeclarationsSchema, createAthleteSchema, deleteAthleteSchema, idParam, quoteAthleteSchema, updateAthleteSchema } from "./dojo.schema";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -21,6 +22,10 @@ export default async function dojoRoutes(app: FastifyInstance, opts: { deps: App
 
   // Baca dashboard tetap boleh setelah pendaftaran ditutup.
   app.get("/dashboard", async (req) => loadRoster(deps.pool, session(req).dojo_registration_id, await deps.clock.now()));
+
+  // Pelatih mengubah kontak dojonya sendiri (nama instruktur, WhatsApp, email, kota).
+  app.patch("/profile", { schema: { body: contactBodySchema } }, async (req) =>
+    updateDojoContact(deps.pool, session(req).dojo_id, req.body as any));
 
   app.post("/athletes", { schema: createAthleteSchema }, async (req, reply) => {
     const result = await athletes.create(session(req), req.body as any);
@@ -41,8 +46,12 @@ export default async function dojoRoutes(app: FastifyInstance, opts: { deps: App
   app.delete("/athletes/:id", { schema: deleteAthleteSchema }, async (req) => {
     const { id } = req.params as { id: string };
     const body = req.body as any;
-    return athletes.remove(session(req), id, body.version, body.declarations);
+    return athletes.remove(session(req), id, body.version);
   });
+
+  // Pernyataan pelatih: kotak tersendiri, tidak mengunci atlet/bukti. Hanya mencatat waktu persetujuan.
+  app.post("/declarations", { schema: acceptDeclarationsSchema }, async (req) =>
+    athletes.acceptDeclarations(session(req), req.body as any));
 
   app.post("/payments", async (req, reply) => {
     if (!req.isMultipart()) throw badRequest("MULTIPART_REQUIRED", "Gunakan multipart/form-data");

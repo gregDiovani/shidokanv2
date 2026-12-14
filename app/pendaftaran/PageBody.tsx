@@ -1,14 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
+import { BookOpen, CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
 import {
-  ageRangeLabel, formatDate, formatDeadline, genderLabel, periodLabel, pricingTypeLabel, rupiah, PRICING_TYPE,
+  ageRangeLabel, formatDate, formatDeadline, genderLabel, periodLabel,
 } from '@/lib/registration/format'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 
@@ -39,12 +39,6 @@ export default function RegistrationPageBody() {
       .then((s) => setHasDojoSession(s.role === 'DOJO'))
       .catch(() => undefined)
   }, [])
-
-  const packagesByType = useMemo(() => {
-    const map = new Map<number, PublicEvent['packages']>()
-    for (const p of event?.packages ?? []) map.set(p.pricing_type, [...(map.get(p.pricing_type) ?? []), p])
-    return map
-  }, [event])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -94,6 +88,12 @@ export default function RegistrationPageBody() {
             {tr('Hari pertandingan', 'Competition day')}: {formatDate(event.event_date, lang)}
           </span>
         </div>
+        <Link
+          href="/pendaftaran/juklak"
+          className="mt-5 inline-flex items-center gap-2 rounded-md border border-crimson/40 px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-wider text-crimson transition-colors hover:bg-crimson/10"
+        >
+          <BookOpen size={16} /> {tr('Technical Handbook / Juklak', 'Technical Handbook')}
+        </Link>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-8">
@@ -112,46 +112,6 @@ export default function RegistrationPageBody() {
                   <p className="mt-1 text-sm text-foreground">{value}</p>
                 </div>
               ))}
-            </div>
-
-            {/* Biaya */}
-            <div>
-              <h2 className="mb-2 font-display text-3xl font-bold uppercase">{tr('Biaya Pendaftaran', 'Registration Fees')}</h2>
-              <p className="mb-6 text-sm text-muted-foreground">
-                {tr(
-                  'Biaya per atlet, ditentukan dari jumlah disiplin yang diikuti (maksimal 3).',
-                  'Fee per athlete, based on the number of disciplines entered (max 3).',
-                )}
-              </p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {[PRICING_TYPE.EARLY_BIRD, PRICING_TYPE.NORMAL].map((type) => {
-                  const rows = packagesByType.get(type) ?? []
-                  const active = event.period.open && event.period.pricingType === type
-                  return (
-                    <div key={type} className={`rounded-lg border bg-card p-6 ${active ? 'border-crimson/50' : ''}`}>
-                      <div className="mb-4 flex items-center justify-between">
-                        <h3 className="text-xl font-bold uppercase">{pricingTypeLabel(type, lang)}</h3>
-                        {active && <Badge tone="crimson">{tr('Berlaku sekarang', 'Current')}</Badge>}
-                      </div>
-                      <ul className="space-y-2 text-sm">
-                        {rows.map((p) => (
-                          <li key={p.id} className="flex justify-between gap-4 border-b pb-2 last:border-0">
-                            <span className="text-muted-foreground">
-                              {p.category_count} {tr('disiplin', p.category_count > 1 ? 'disciplines' : 'discipline')}
-                            </span>
-                            <span className="font-semibold">{rupiah(p.price)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="mt-4 text-xs text-muted-foreground">
-                        {rows[0]?.includes_tshirt
-                          ? tr('Termasuk kaos turnamen.', 'Includes tournament T-shirt.')
-                          : tr('Tidak termasuk kaos.', 'T-shirt not included.')}
-                      </p>
-                    </div>
-                  )
-                })}
-              </div>
             </div>
 
             {/* Kelas */}

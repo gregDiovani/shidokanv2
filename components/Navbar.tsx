@@ -113,13 +113,13 @@ export default function Navbar() {
               className="h-9 w-9 lg:h-10 lg:w-10 object-contain"
               priority
             />
-            <span className="font-display font-bold text-2xl tracking-widest text-[#F2F2F2] uppercase">
+            <span className="font-display font-bold text-2xl xl:text-xl 2xl:text-2xl tracking-widest text-[#F2F2F2] uppercase whitespace-nowrap">
               Shidokan<span className="text-[#DC2626]">.ID</span>
             </span>
           </Link>
 
-          {/* Desktop Nav */}
-          <div className="hidden lg:flex items-center gap-8">
+          {/* Desktop Nav — 8 menu baru muat mulai xl (1280px); di bawahnya pakai menu mobile. */}
+          <div className="hidden xl:flex items-center gap-5 whitespace-nowrap">
             {navLinks.map((link) =>
               'dropdown' in link ? (
                 <div key={link.id} className="relative" ref={dropdownRef}>
@@ -171,7 +171,7 @@ export default function Navbar() {
           </div>
 
           {/* Right side */}
-          <div className="hidden lg:flex items-center gap-4">
+          <div className="hidden xl:flex items-center gap-4 ml-6 shrink-0">
             <a
               href="https://www.instagram.com/shidokan.id?igsh=MWk2bnljMzdkMTVlNg=="
               target="_blank"
@@ -195,7 +195,7 @@ export default function Navbar() {
 
           {/* Mobile toggle */}
           <button
-            className="lg:hidden text-[#F2F2F2] p-2"
+            className="xl:hidden text-[#F2F2F2] p-2"
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
           >
@@ -205,7 +205,7 @@ export default function Navbar() {
 
         {/* Mobile Menu */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-white/5 py-6 space-y-1">
+          <div className="xl:hidden border-t border-white/5 py-6 space-y-1">
             {navLinks.map((link) =>
               'dropdown' in link ? (
                 <div key={link.id}>

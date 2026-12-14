@@ -24,7 +24,7 @@ export interface AthleteFields {
 
 export interface CreateAthleteInput extends AthleteFields {
   id: string;
-  declarations: Declarations;
+  declarations?: Declarations;
   confirmed_fee?: number;
 }
 
@@ -43,8 +43,8 @@ interface LockedContext {
 
 interface PackageRow { id: string; pricing_type: PricingType; category_count: number; price: number; includes_tshirt: boolean }
 
-function assertDeclarations(d: Declarations | undefined) {
-  // Ketiga pernyataan wajib true pada setiap mutasi roster.
+export function assertDeclarations(d: Declarations | undefined) {
+  // Ketiga pernyataan wajib true saat dojo mengunggah bukti transfer.
   if (!d || d.documents !== true || d.handbook !== true || d.data_accuracy !== true) {
     throw badRequest("DECLARATIONS_REQUIRED", "Ketiga pernyataan wajib disetujui");
   }
@@ -124,12 +124,9 @@ function validateBasicFields(f: Partial<AthleteFields>) {
   }
 }
 
-async function bumpRegistration(client: PoolClient, s: DojoSession, now: Date) {
-  // Waktu persetujuan dari server, ditulis di transaksi yang sama dengan mutasi roster.
-  await client.query(
-    `UPDATE dojo_registrations SET declarations_accepted_at = $2, version = version + 1 WHERE id = $1`,
-    [s.dojo_registration_id, now],
-  );
+async function bumpRegistration(client: PoolClient, s: DojoSession) {
+  // Pernyataan pelatih dicatat saat unggah bukti transfer (PaymentService), bukan di mutasi roster.
+  await client.query(`UPDATE dojo_registrations SET version = version + 1 WHERE id = $1`, [s.dojo_registration_id]);
 }
 
 interface LoadedAthlete {
@@ -181,7 +178,6 @@ export class AthleteService {
   constructor(private deps: AppDeps) {}
 
   async create(s: DojoSession, input: CreateAthleteInput) {
-    assertDeclarations(input.declarations);
     validateBasicFields(input);
     return withTransaction(this.deps.pool, async (client) => {
       const ctx = await lockEventAndDojo(this.deps, client, s);
@@ -218,17 +214,16 @@ export class AthleteService {
           [randomUUID(), input.id, c.event_category_id, c.event_class_id],
         );
       }
-      await bumpRegistration(client, s, ctx.now);
+      await bumpRegistration(client, s);
       return { replayed: false, athlete: athleteView(await loadAthlete(client, input.id)) };
     });
   }
 
   /**
    * Hitung paket baru; dipakai untuk quote (dryRun) dan update.
-   * Quote tidak menulis apa pun dan tidak butuh pernyataan.
+   * Quote tidak menulis apa pun.
    */
   async update(s: DojoSession, athleteId: string, input: UpdateAthleteInput, dryRun = false) {
-    if (!dryRun) assertDeclarations(input.declarations);
     validateBasicFields(input);
     return withTransaction(this.deps.pool, async (client) => {
       const ctx = await lockEventAndDojo(this.deps, client, s);
@@ -306,13 +301,12 @@ export class AthleteService {
         [athleteId, merged.full_name, merged.birth_date, merged.gender, merged.weight, merged.kta_number,
           pkg.includes_tshirt ? merged.tshirt_size : null, pkg.id],
       );
-      await bumpRegistration(client, s, ctx.now);
+      await bumpRegistration(client, s);
       return { quote, athlete: athleteView(await loadAthlete(client, athleteId)) };
     });
   }
 
-  async remove(s: DojoSession, athleteId: string, version: number, declarations: Declarations) {
-    assertDeclarations(declarations);
+  async remove(s: DojoSession, athleteId: string, version: number) {
     return withTransaction(this.deps.pool, async (client) => {
       const ctx = await lockEventAndDojo(this.deps, client, s);
       const lock = await client.query(
@@ -325,8 +319,22 @@ export class AthleteService {
       }
       openPricingType(ctx);
       await client.query(`DELETE FROM athletes WHERE id = $1`, [athleteId]);
-      await bumpRegistration(client, s, ctx.now);
+      await bumpRegistration(client, s);
       return { success: true };
+    });
+  }
+
+  /** Catat persetujuan pernyataan pelatih (kotak tersendiri). Hanya saat pendaftaran dibuka. */
+  async acceptDeclarations(s: DojoSession, declarations: Declarations) {
+    assertDeclarations(declarations);
+    return withTransaction(this.deps.pool, async (client) => {
+      const ctx = await lockEventAndDojo(this.deps, client, s);
+      openPricingType(ctx);
+      await client.query(
+        `UPDATE dojo_registrations SET declarations_accepted_at = $2 WHERE id = $1`,
+        [s.dojo_registration_id, ctx.now],
+      );
+      return { accepted_at: ctx.now.toISOString() };
     });
   }
 }

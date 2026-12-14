@@ -62,7 +62,7 @@ export function Btn({
       {...props}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-md font-display font-semibold uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 rounded-md font-display font-semibold uppercase tracking-wider transition-[color,background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
         size === 'md' ? 'px-5 py-3 text-sm' : 'px-3 py-1.5 text-xs',
         buttonStyles[variant],
         className,
@@ -109,11 +109,55 @@ export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?
   )
 }
 
+// Warna pill dibedakan per disiplin supaya mudah dipindai. Hex eksplisit agar pasti ter-render.
+const DISCIPLINE_STYLES: { match: RegExp; cls: string }[] = [
+  { match: /kumite|full/i, cls: 'bg-crimson/15 text-crimson ring-crimson/30' },
+  { match: /kata/i, cls: 'bg-[#f59e0b]/15 text-[#fbbf24] ring-[#f59e0b]/30' },
+  { match: /kick/i, cls: 'bg-[#38bdf8]/15 text-[#7dd3fc] ring-[#38bdf8]/30' },
+]
+
+/** Pill kelas atlet, diberi warna sesuai disiplin (Kumite / Kata / Kickboxing). */
+export function DisciplineBadge({ discipline, children }: { discipline: string; children: ReactNode }) {
+  const cls = DISCIPLINE_STYLES.find((d) => d.match.test(discipline))?.cls ?? 'bg-muted text-muted-foreground ring-white/10'
+  return (
+    <span className={cn('inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold ring-1 ring-inset', cls)}>
+      {children}
+    </span>
+  )
+}
+
 export function Stat({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
     <div className="rounded-lg border bg-card p-5">
       <p className="font-display text-xs font-semibold uppercase tracking-[0.15em] text-muted-foreground">{label}</p>
-      <p className="mt-2 font-display text-2xl font-bold text-foreground">{value}</p>
+      <p className="mt-2 font-display text-2xl font-bold tabular-nums text-foreground">{value}</p>
+    </div>
+  )
+}
+
+/** Notifikasi singkat di pojok bawah yang hilang sendiri. */
+export function Toast({ message, onDone, ms = 4000 }: { message: string; onDone: () => void; ms?: number }) {
+  useEffect(() => {
+    if (!message) return
+    const t = setTimeout(onDone, ms)
+    return () => clearTimeout(t)
+  }, [message, onDone, ms])
+
+  if (!message) return null
+  return (
+    <div className="pointer-events-none fixed inset-x-4 bottom-6 z-70 flex justify-center sm:inset-x-auto sm:right-6">
+      <div
+        role="status"
+        className="pointer-events-auto flex items-center gap-3 rounded-lg border border-white/10 bg-[#141414]/95 px-4 py-3 text-sm shadow-2xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300"
+      >
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-crimson/15 text-crimson">
+          <CheckCircle2 size={16} />
+        </span>
+        <span className="text-foreground">{message}</span>
+        <button onClick={onDone} aria-label="Tutup" className="ml-2 text-muted-foreground transition-colors hover:text-foreground">
+          <X size={16} />
+        </button>
+      </div>
     </div>
   )
 }
@@ -136,11 +180,15 @@ export function Modal({
 
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-background/80 px-4 py-10 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-60 flex items-start justify-center overflow-y-auto bg-background/80 px-4 py-10 backdrop-blur-md animate-in fade-in duration-200">
       <div
         role="dialog"
         aria-modal="true"
-        className={cn('w-full rounded-lg border bg-card shadow-2xl', wide ? 'max-w-3xl' : 'max-w-lg')}
+        className={cn(
+          'w-full rounded-xl border border-white/10 bg-card shadow-[0_30px_80px_-20px_rgba(0,0,0,0.8)] animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-200',
+          wide ? 'max-w-3xl' : 'max-w-lg',
+        )}
       >
         <div className="flex items-center justify-between border-b px-6 py-4">
           <h2 className="font-display text-lg font-bold uppercase tracking-wide">{title}</h2>

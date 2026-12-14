@@ -3,9 +3,12 @@ import type { FastifyInstance } from "fastify";
 import type { AppDeps } from "../../types";
 import { withTransaction } from "../../config/db";
 import { AppError, badRequest, conflict, forbidden, notFound } from "../../lib/errors";
-import { ADMIN_ROLE } from "../../lib/domain";
+import { ADMIN_ROLE, sanitizeFileName } from "../../lib/domain";
+
+const HANDBOOK_MAX_BYTES = 20 * 1024 * 1024; // 20 MiB
 import { authenticate } from "../auth/auth.guard";
 import { sendReceipt } from "../dojo/payment.service";
+import { contactBodySchema, updateDojoContact } from "../dojo/contact";
 import { loadRoster } from "../dojo/roster.repository";
 import { buildEventReport } from "./report";
 
@@ -50,7 +53,7 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     const { id } = req.params as { id: string };
     const q = req.query as { dojo_id?: string; category_id?: string; class_id?: string; has_receipts?: string };
     const { rows } = await deps.pool.query(
-      `SELECT dr.id AS dojo_registration_id, d.id AS dojo_id, d.dojo_code, d.name, d.city, d.coach_name, d.phone,
+      `SELECT dr.id AS dojo_registration_id, d.id AS dojo_id, d.dojo_code, d.name, d.city, d.coach_name, d.phone, d.email,
               dr.access_enabled, dr.declarations_accepted_at,
               (SELECT count(*) FROM athletes a WHERE a.dojo_registration_id = dr.id)::int AS athletes,
               (SELECT count(*) FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id
@@ -198,10 +201,53 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     const b = req.body as any;
     const { rows } = await deps.pool.query(
       `INSERT INTO dojos (id, dojo_code, name, city, coach_name, phone) VALUES ($1,$2,$3,$4,$5,$6)
-       RETURNING id, dojo_code, name, city, coach_name, phone, is_active`,
+       RETURNING id, dojo_code, name, city, coach_name, phone, email, is_active`,
       [randomUUID(), b.dojo_code, b.name, b.city, b.coach_name, b.phone],
     );
     return reply.code(201).send(rows[0]);
+  });
+
+  // Panitia memperbarui kontak dojo (nama, WhatsApp, email, kota). Tidak menyentuh kode akses/status.
+  app.patch("/dojos/:id", { schema: { params: idParam, body: contactBodySchema } }, async (req) => {
+    const { id } = req.params as { id: string };
+    return updateDojoContact(deps.pool, id, req.body as any);
+  });
+
+  // Unggah/ganti Technical Handbook (PDF) untuk sebuah event. Panitia.
+  app.post("/events/:id/handbook", { schema: { params: idParam } }, async (req, reply) => {
+    if (!req.isMultipart()) throw badRequest("MULTIPART_REQUIRED", "Gunakan multipart/form-data");
+    const { id } = req.params as { id: string };
+    let file: { name?: string; data: Buffer } | undefined;
+    for await (const part of req.parts({ limits: { fileSize: HANDBOOK_MAX_BYTES, files: 1, fields: 0 } })) {
+      if (part.type === "file") {
+        const data = await part.toBuffer();
+        if (part.file.truncated) throw new AppError(413, "FILE_TOO_LARGE", "Ukuran file melebihi batas (maks. 20 MB)");
+        file = { name: part.filename, data };
+      }
+    }
+    if (!file || file.data.length === 0) throw badRequest("FILE_REQUIRED", "File PDF wajib diisi");
+    if (!(file.data.length >= 5 && file.data.subarray(0, 5).toString("latin1") === "%PDF-")) {
+      throw new AppError(415, "UNSUPPORTED_FILE", "Hanya file PDF");
+    }
+    const ev = await deps.pool.query(`SELECT 1 FROM events WHERE id = $1 AND is_active`, [id]);
+    if (!ev.rowCount) throw notFound("Event tidak ditemukan");
+    const fileName = sanitizeFileName(file.name, "application/pdf");
+    const { rows } = await deps.pool.query(
+      `INSERT INTO event_documents (id, event_id, kind, file_name, mime_type, file_data)
+       VALUES ($1,$2,'handbook',$3,'application/pdf',$4)
+       ON CONFLICT (event_id, kind)
+         DO UPDATE SET file_name = EXCLUDED.file_name, file_data = EXCLUDED.file_data, updated_at = NOW()
+       RETURNING file_name, updated_at`,
+      [randomUUID(), id, fileName, file.data],
+    );
+    return reply.code(201).send(rows[0]);
+  });
+
+  app.delete("/events/:id/handbook", { schema: { params: idParam } }, async (req) => {
+    const { id } = req.params as { id: string };
+    const { rowCount } = await deps.pool.query(`DELETE FROM event_documents WHERE event_id = $1 AND kind = 'handbook'`, [id]);
+    if (!rowCount) throw notFound("Technical Handbook belum tersedia");
+    return { success: true };
   });
 
   // Kode akses hanya dikembalikan sekali di respons ini (dan saat reset).

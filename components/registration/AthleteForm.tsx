@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLanguage } from '@/lib/i18n'
 import {
   api, ApiError, errorMessage, newId,
-  type Athlete, type Declarations, type PricingType, type PublicEvent, type Quote,
+  type Athlete, type PricingType, type PublicEvent, type Quote,
 } from '@/lib/registration/api'
 import {
-  ageOn, classLabel, findPackage, isClassEligible, pricingTypeLabel, rupiah, suggestClass, TSHIRT_SIZES, PRICING_TYPE,
+  ageOn, classLabel, eligibilityReason, findPackage, isClassEligible, pricingTypeLabel, rupiah, suggestClass, TSHIRT_SIZES, PRICING_TYPE,
 } from '@/lib/registration/format'
+import { Info } from 'lucide-react'
 import { Btn, Field, inputClass, Notice } from './ui'
 
 interface CategoryState {
@@ -21,13 +22,12 @@ interface CategoryState {
 interface Props {
   event: PublicEvent
   athlete?: Athlete
-  declarations: Declarations
   onSaved: () => void
   onCancel: () => void
   onStale: () => void
 }
 
-export default function AthleteForm({ event, athlete, declarations, onSaved, onCancel, onStale }: Props) {
+export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale }: Props) {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
   const isEdit = !!athlete
@@ -73,6 +73,12 @@ export default function AthleteForm({ event, athlete, declarations, onSaved, onC
         const s = prev[c.id]
         if (!s?.enabled) continue
         const eligible = eligibleByCategory[c.id]
+        // Disiplin tidak lagi punya kelas untuk usia/gender ini: lepaskan agar tidak menahan simpan.
+        if (eligible.length === 0) {
+          next[c.id] = { enabled: false, classId: '', manual: false }
+          changed = true
+          continue
+        }
         const stillValid = eligible.some((k) => k.id === s.classId)
         if (s.manual && stillValid) continue
         const suggestion = suggestClass(eligible, weightNum)?.id ?? ''
@@ -148,7 +154,7 @@ export default function AthleteForm({ event, athlete, declarations, onSaved, onC
       if (!isEdit) {
         await api('/dojo/athletes', {
           method: 'POST',
-          json: { id: createId, ...payloadFields(), declarations, confirmed_fee: confirmedFee ?? estimate?.price },
+          json: { id: createId, ...payloadFields(), confirmed_fee: confirmedFee ?? estimate?.price },
         })
         return onSaved()
       }
@@ -166,7 +172,7 @@ export default function AthleteForm({ event, athlete, declarations, onSaved, onC
       await api(`/dojo/athletes/${athlete!.id}`, {
         method: 'PATCH',
         json: {
-          version: athlete!.version, ...payloadFields(), declarations,
+          version: athlete!.version, ...payloadFields(),
           ...(confirmedFee !== undefined ? { confirmed_fee: confirmedFee } : {}),
         },
       })
@@ -277,10 +283,19 @@ export default function AthleteForm({ event, athlete, declarations, onSaved, onC
           {event.categories.map((c) => {
             const s = cats[c.id]
             const eligible = eligibleByCategory[c.id]
+            const noClass = age !== null && gender !== 0 && eligible.length === 0
             const disabled = age === null || gender === 0 || eligible.length === 0
+            const reason = noClass ? eligibilityReason(c.classes, age, gender, lang) : null
+            // Semua kelas untuk gender atlet, diurut dari umur termuda lalu berat teringan.
+            // Yang tidak sesuai umur tetap tampil tapi abu-abu (tidak bisa dipilih).
+            const allClasses = gender === 0 ? [] : c.classes
+              .filter((k) => k.gender === 0 || k.gender === gender)
+              .slice()
+              .sort((x, y) => x.min_age - y.min_age || (x.min_weight ?? -1) - (y.min_weight ?? -1) || x.code.localeCompare(y.code))
+            const showSelect = (s.enabled || noClass) && age !== null && gender !== 0 && allClasses.length > 0
             return (
-              <div key={c.id} className={`rounded-md border p-4 ${s.enabled ? 'border-crimson/40 bg-crimson/5' : 'bg-muted/40'}`}>
-                <label className={`flex items-center gap-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
+              <div key={c.id} className={`rounded-md border p-4 ${s.enabled ? 'border-crimson/40 bg-crimson/5' : noClass ? 'border-white/5 bg-muted/20' : 'bg-muted/40'}`}>
+                <label className={`flex items-center gap-3 ${disabled ? '' : 'cursor-pointer'}`}>
                   <input
                     type="checkbox"
                     disabled={disabled}
@@ -295,24 +310,33 @@ export default function AthleteForm({ event, athlete, declarations, onSaved, onC
                         },
                       }))
                     }
-                    className="size-4 accent-crimson"
+                    className="size-4 accent-crimson disabled:opacity-40"
                   />
-                  <span className="font-display font-semibold uppercase tracking-wide">{c.name}</span>
-                  {!disabled || age === null || gender === 0 ? null : (
-                    <span className="text-xs text-muted-foreground">{tr('tidak ada kelas untuk usia/gender ini', 'no class for this age/gender')}</span>
+                  <span className={`font-display font-semibold uppercase tracking-wide ${disabled ? 'text-muted-foreground' : ''}`}>{c.name}</span>
+                  {/* Disiplin tetap tampil walau belum/ tidak layak, dengan status alasan agar tidak membingungkan. */}
+                  {reason && (
+                    <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                      <Info size={12} /> {reason}
+                    </span>
                   )}
                 </label>
-                {s.enabled && (
+                {showSelect && (
                   <select
                     aria-label={tr(`Kelas ${c.name}`, `${c.name} class`)}
                     value={s.classId}
+                    disabled={!s.enabled}
                     onChange={(e) => setCats((prev) => ({ ...prev, [c.id]: { ...prev[c.id], classId: e.target.value, manual: true } }))}
-                    className={`${inputClass} mt-3`}
+                    className={`${inputClass} mt-3 ${!s.enabled ? 'opacity-60' : ''}`}
                   >
                     <option value="">{tr('— Pilih kelas —', '— Select class —')}</option>
-                    {eligible.map((k) => (
-                      <option key={k.id} value={k.id}>{classLabel(k, lang)}</option>
-                    ))}
+                    {allClasses.map((k) => {
+                      const ok = isClassEligible(k, age!, gender)
+                      return (
+                        <option key={k.id} value={k.id} disabled={!ok}>
+                          {classLabel(k, lang)}{ok ? '' : tr('  (tidak sesuai umur)', '  (age not eligible)')}
+                        </option>
+                      )
+                    })}
                   </select>
                 )}
               </div>

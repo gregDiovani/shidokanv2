@@ -1,19 +1,45 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, Download, LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import {
-  api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken,
+  api, API_BASE, ApiError, errorMessage, EVENT_SLUG, setCsrfToken,
   type Athlete, type Declarations, type PublicEvent, type Roster, type SessionInfo,
 } from '@/lib/registration/api'
-import { ageOn, formatDate, formatDeadline, genderLabel, periodLabel, pricingTypeLabel, rupiah } from '@/lib/registration/format'
-import { Badge, Btn, Eyebrow, LoadingScreen, Modal, Notice, Stat } from '@/components/registration/ui'
+import { ageOn, formatDate, formatDeadline, genderLabel, periodLabel, PRICING_TYPE, pricingTypeLabel, rupiah } from '@/lib/registration/format'
+import { Btn, DisciplineBadge, Eyebrow, LoadingScreen, Modal, Notice, Stat, Toast } from '@/components/registration/ui'
 import AthleteForm from '@/components/registration/AthleteForm'
 import ReceiptPanel from '@/components/registration/ReceiptPanel'
+import ContactForm from '@/components/registration/ContactForm'
+import FeeTable from '@/components/registration/FeeTable'
+import { cn } from '@/lib/utils'
 
+const DAY = 86_400_000
 const NO_DECL: Declarations = { documents: false, handbook: false, data_accuracy: false }
+
+const DECL_ITEMS: { key: keyof Declarations; id: string; en: string }[] = [
+  {
+    key: 'documents',
+    id: 'Seluruh atlet memiliki dokumen lengkap (Akta/KK atau KTP, nomor KTA, surat keterangan sehat, bukti asuransi misalnya BPJS Ketenagakerjaan, serta izin orang tua bermaterai Rp10.000 untuk atlet di bawah 18 tahun) dan dokumen asli akan dibawa saat registrasi ulang.',
+    en: 'Every athlete has complete documents (birth certificate/family card or ID card, KTA number, health certificate, proof of insurance such as BPJS Ketenagakerjaan, and parental consent with Rp10,000 stamp duty for athletes under 18), and the originals will be brought to re-registration.',
+  },
+  {
+    key: 'handbook',
+    id: 'Saya dan para atlet tunduk pada Technical Handbook Samurai Dream Cup II 2027, membawa perlengkapan pelindung sesuai kategori dan usia, dan bersedia menandatangani surat pernyataan Pembebasan Kewajiban Tanggungan.',
+    en: 'The athletes and I abide by the Samurai Dream Cup II 2027 Technical Handbook, will bring protective gear appropriate to category and age, and are willing to sign the Release of Liability statement.',
+  },
+  {
+    key: 'data_accuracy',
+    id: 'Data yang saya isi benar. Saya memahami panitia tidak menyediakan asuransi tambahan dan biaya dikembalikan penuh bila atlet tidak mendapat lawan.',
+    en: 'The data I entered is accurate. I understand the organisers do not provide additional insurance and that fees are fully refunded if an athlete has no opponent.',
+  },
+]
+
+/** Nilai kontak yang belum diisi panitia tersimpan sebagai "-"; jangan ditampilkan. */
+const filled = (v: string | null | undefined) => !!v && v.trim() !== '' && v.trim() !== '-'
 
 export default function DojoDashboardBody() {
   const { lang } = useLanguage()
@@ -23,12 +49,16 @@ export default function DojoDashboardBody() {
   const [roster, setRoster] = useState<Roster | null>(null)
   const [event, setEvent] = useState<PublicEvent | null>(null)
   const [loadError, setLoadError] = useState('')
-  const [decl, setDecl] = useState<Declarations>(NO_DECL)
   const [editing, setEditing] = useState<Athlete | 'new' | null>(null)
+  const [editingContact, setEditingContact] = useState(false)
   const [deleting, setDeleting] = useState<Athlete | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [busy, setBusy] = useState(false)
   const [flash, setFlash] = useState('')
+  const [decl, setDecl] = useState<Declarations>(NO_DECL)
+  const [declSaving, setDeclSaving] = useState(false)
+  const [declError, setDeclError] = useState('')
+  const clearFlash = useCallback(() => setFlash(''), [])
 
   const loadRoster = useCallback(async () => {
     try {
@@ -64,6 +94,27 @@ export default function DojoDashboardBody() {
     })()
   }, [loadRoster, router])
 
+  // Kalau pernyataan sudah pernah disetujui, tampilkan ketiga centang dalam keadaan tercentang.
+  useEffect(() => {
+    if (roster?.registration.declarations_accepted_at) {
+      setDecl({ documents: true, handbook: true, data_accuracy: true })
+    }
+  }, [roster?.registration.declarations_accepted_at])
+
+  async function saveDeclarations() {
+    setDeclSaving(true)
+    setDeclError('')
+    try {
+      await api('/dojo/declarations', { method: 'POST', json: decl })
+      setFlash(tr('Pernyataan pelatih disimpan.', 'Coach declarations saved.'))
+      await loadRoster()
+    } catch (err) {
+      setDeclError(errorMessage(err))
+    } finally {
+      setDeclSaving(false)
+    }
+  }
+
   async function logout() {
     try {
       await api('/auth/logout', { method: 'POST' })
@@ -79,7 +130,7 @@ export default function DojoDashboardBody() {
     setBusy(true)
     setDeleteError('')
     try {
-      await api(`/dojo/athletes/${deleting.id}`, { method: 'DELETE', json: { version: deleting.version, declarations: decl } })
+      await api(`/dojo/athletes/${deleting.id}`, { method: 'DELETE', json: { version: deleting.version } })
       setFlash(tr(`${deleting.full_name} dihapus.`, `${deleting.full_name} removed.`))
       setDeleting(null)
       await loadRoster()
@@ -101,47 +152,87 @@ export default function DojoDashboardBody() {
   if (!roster || !event) return <div className="pt-32"><LoadingScreen label={tr('Memuat dashboard…', 'Loading dashboard…')} /></div>
 
   const isOpen = roster.event.period.open
-  const declOk = decl.documents && decl.handbook && decl.data_accuracy
-  const canEdit = isOpen && declOk
   const period = periodLabel(roster.event.period, lang)
 
-  const declItems: { key: keyof Declarations; id: string; en: string }[] = [
-    { key: 'documents', id: 'Dokumen persyaratan setiap atlet sudah lengkap dan siap ditunjukkan saat registrasi ulang.', en: 'Each athlete’s required documents are complete and ready for re-registration.' },
-    { key: 'handbook', id: 'Saya sudah membaca dan menyetujui peraturan/technical handbook turnamen.', en: 'I have read and agree to the tournament rules / technical handbook.' },
-    { key: 'data_accuracy', id: 'Data yang saya isi benar. Kesalahan data menjadi tanggung jawab dojo.', en: 'The data I entered is accurate. Data errors are the dojo’s responsibility.' },
-  ]
+  const now = new Date(roster.event.server_time).getTime()
+  const daysLeft = Math.max(0, Math.ceil((new Date(roster.event.registration_end).getTime() - now) / DAY))
+  const earlyBirdMs = new Date(roster.event.early_bird_end).getTime() - now
+  const earlyBirdDays = earlyBirdMs > 0 ? Math.ceil(earlyBirdMs / DAY) : 0
+
+  const subtitle = [
+    filled(roster.dojo.coach_name) && roster.dojo.coach_name,
+    filled(roster.dojo.city) && roster.dojo.city,
+    filled(roster.dojo.phone) && roster.dojo.phone,
+    filled(roster.dojo.email) && roster.dojo.email,
+  ].filter(Boolean).join(' · ')
 
   return (
     <>
-      <section className="mx-auto max-w-7xl px-4 pb-10 pt-36 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <section className="relative isolate overflow-hidden">
+        <div aria-hidden className="absolute inset-0 -z-10">
+          <Image src="/images/samurai-dream-cup/poster-1.jpg" alt="" fill sizes="100vw" priority className="object-cover object-[center_30%] opacity-80" />
+          {/* Kiri gelap supaya nama dojo terbaca, kanan poster terlihat; bawah memudar ke latar halaman. */}
+          <div className="absolute inset-0 bg-linear-to-r from-background via-background/75 to-background/10" />
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-background to-transparent" />
+        </div>
+      <div className="mx-auto max-w-7xl px-4 pb-10 pt-32 sm:px-6 lg:px-8 lg:pt-36">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <Eyebrow>{roster.event.name}</Eyebrow>
             <h1 className="font-display text-4xl font-bold uppercase leading-[1.05] sm:text-5xl">{roster.dojo.name}</h1>
-            <p className="mt-2 text-muted-foreground">
-              {roster.dojo.city} · {tr('Pelatih', 'Coach')}: {roster.dojo.coach_name}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              {subtitle && <p className="text-muted-foreground">{subtitle}</p>}
+              <button
+                type="button"
+                onClick={() => setEditingContact(true)}
+                className="inline-flex items-center gap-1 text-sm font-semibold text-crimson transition-colors hover:text-crimson-dark"
+              >
+                <Pencil size={13} /> {subtitle ? tr('Ubah kontak', 'Edit contact') : tr('Lengkapi kontak', 'Add contact')}
+              </button>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Badge tone={period.tone === 'open' ? 'crimson' : 'muted'}>{period.text}</Badge>
-            <Btn variant="ghost" size="sm" onClick={logout}><LogOut size={14} /> {tr('Keluar', 'Sign out')}</Btn>
+            {/* Latar solid + border supaya terbaca di atas foto poster. */}
+            <span
+              className={cn(
+                'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg',
+                isOpen ? 'bg-crimson text-white' : 'border border-white/15 bg-background/90 text-muted-foreground backdrop-blur-sm',
+              )}
+            >
+              <span className={cn('size-1.5 rounded-full', isOpen ? 'animate-pulse bg-white' : 'bg-muted-foreground')} />
+              {period.text}
+            </span>
+            {event.handbook && (
+              <a
+                href={`${API_BASE}/events/${roster.event.slug}/handbook`}
+                download="Technical Handbook Samurai Dream Cup II 2027.pdf"
+                className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-background/70 px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-foreground backdrop-blur-sm transition-colors hover:border-crimson/50 hover:text-crimson"
+              >
+                <Download size={14} /> {tr('Unduh Juklak (PDF)', 'Download Handbook (PDF)')}
+              </a>
+            )}
+            <Btn variant="ghost" size="sm" onClick={logout} className="bg-background/70 backdrop-blur-sm"><LogOut size={14} /> {tr('Keluar', 'Sign out')}</Btn>
           </div>
         </div>
         {isOpen && (
           <p className="mt-4 text-sm text-muted-foreground">
-            {tr('Pendaftaran ditutup', 'Registration closes')} {formatDeadline(roster.event.registration_end, lang)}
+            {tr('Ditutup', 'Closes')} {formatDeadline(roster.event.registration_end, lang)}{' '}
+            <span className="text-foreground">({daysLeft} {tr('hari lagi', 'days left')})</span>
+            {earlyBirdDays > 0 && (
+              <> · {tr('Early Bird berakhir', 'Early Bird ends')} {formatDeadline(roster.event.early_bird_end, lang)}</>
+            )}
           </p>
         )}
+      </div>
       </section>
 
-      <section className="mx-auto max-w-7xl space-y-10 px-4 pb-24 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl space-y-8 px-4 pb-24 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Stat label={tr('Atlet', 'Athletes')} value={roster.totals.athletes} />
-          <Stat label={tr('Total disiplin', 'Total disciplines')} value={roster.totals.disciplines} />
+          <Stat label={tr('Disiplin', 'Disciplines')} value={roster.totals.disciplines} />
           <Stat label={tr('Total biaya', 'Total fee')} value={rupiah(roster.totals.registration_fee)} />
         </div>
 
-        {flash && <Notice tone="success">{flash}</Notice>}
         {loadError && <Notice tone="error">{loadError}</Notice>}
 
         {!isOpen && (
@@ -150,27 +241,55 @@ export default function DojoDashboardBody() {
           </Notice>
         )}
 
-        {isOpen && (
-          <div className="rounded-lg border bg-card p-6">
-            <h2 className="mb-1 text-xl font-bold uppercase">{tr('Pernyataan Pelatih', 'Coach Declarations')}</h2>
-            <p className="mb-4 text-sm text-muted-foreground">
-              {tr('Centang ketiganya sebelum menambah, mengubah, atau menghapus atlet.', 'Tick all three before adding, editing, or removing athletes.')}
-            </p>
-            <div className="space-y-3">
-              {declItems.map((d) => (
-                <label key={d.key} className="flex cursor-pointer items-start gap-3 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={decl[d.key]}
-                    onChange={(e) => setDecl((p) => ({ ...p, [d.key]: e.target.checked }))}
-                    className="mt-0.5 size-4 shrink-0 accent-crimson"
-                  />
-                  <span className={decl[d.key] ? 'text-foreground' : 'text-muted-foreground'}>{lang === 'id' ? d.id : d.en}</span>
-                </label>
-              ))}
+        {/* Pernyataan pelatih — kotak tersendiri. Tidak mengunci tambah atlet atau upload bukti. */}
+        {(() => {
+          const accepted = !!roster.registration.declarations_accepted_at
+          const allTicked = decl.documents && decl.handbook && decl.data_accuracy
+          return (
+            <div className={cn('rounded-lg border bg-card p-5 sm:p-6', accepted && 'border-crimson/25')}>
+              <div className="flex items-start gap-3">
+                {accepted && (
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-crimson text-white">
+                    <Check size={16} strokeWidth={3} />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-xl font-bold uppercase">{tr('Pernyataan Pelatih', 'Coach Declarations')}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {accepted
+                      ? tr(`Disetujui ${formatDeadline(roster.registration.declarations_accepted_at!, lang)}.`, `Accepted on ${formatDeadline(roster.registration.declarations_accepted_at!, lang)}.`)
+                      : tr('Mohon dibaca dan dicentang. Pernyataan ini terpisah dari pendaftaran atlet.', 'Please read and tick. These are separate from athlete registration.')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                {DECL_ITEMS.map((d) => (
+                  <label key={d.key} className="flex cursor-pointer items-start gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={decl[d.key]}
+                      disabled={accepted || !isOpen}
+                      onChange={(e) => setDecl((p) => ({ ...p, [d.key]: e.target.checked }))}
+                      className="mt-0.5 size-4 shrink-0 accent-crimson disabled:opacity-60"
+                    />
+                    <span className={decl[d.key] ? 'text-foreground' : 'text-muted-foreground'}>{lang === 'id' ? d.id : d.en}</span>
+                  </label>
+                ))}
+              </div>
+
+              {declError && <Notice tone="error" className="mt-4">{declError}</Notice>}
+
+              {!accepted && isOpen && (
+                <div className="mt-4 flex justify-end">
+                  <Btn onClick={saveDeclarations} loading={declSaving} disabled={!allTicked}>
+                    {tr('Setujui pernyataan', 'Accept declarations')}
+                  </Btn>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-3">
           {/* Daftar atlet */}
@@ -178,7 +297,7 @@ export default function DojoDashboardBody() {
             <div className="mb-4 flex items-center justify-between gap-4">
               <h2 className="font-display text-3xl font-bold uppercase">{tr('Daftar Atlet', 'Athletes')}</h2>
               {isOpen && (
-                <Btn onClick={() => { setFlash(''); setEditing('new') }} disabled={!canEdit} title={!declOk ? tr('Centang pernyataan dulu', 'Tick the declarations first') : undefined}>
+                <Btn onClick={() => { setFlash(''); setEditing('new') }}>
                   <Plus size={16} /> {tr('Tambah atlet', 'Add athlete')}
                 </Btn>
               )}
@@ -193,38 +312,59 @@ export default function DojoDashboardBody() {
                 {roster.athletes.map((a) => {
                   const age = ageOn(a.birth_date, roster.event.age_reference_date)
                   return (
-                    <article key={a.id} className="rounded-lg border bg-card p-5 transition hover:border-crimson/50">
-                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <article key={a.id} className="rounded-lg border bg-card p-5 transition-colors hover:border-white/15">
+                      <div className="flex items-start justify-between gap-4">
                         <div className="min-w-0">
-                          <h3 className="truncate text-xl font-bold uppercase">{a.full_name}</h3>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            {genderLabel(a.gender, lang)} · {age} {tr('th', 'yrs')} ({formatDate(a.birth_date, lang)}) · {a.weight} kg
+                          <h3 className="truncate text-xl font-bold uppercase leading-tight">{a.full_name}</h3>
+                          <p className="mt-1.5 text-sm text-foreground/75">
+                            {genderLabel(a.gender, lang)} · {age} {tr('th', 'yrs')} · {a.weight} kg
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {tr('Lahir', 'Born')} {formatDate(a.birth_date, lang)}
                             {a.kta_number && <> · KTA {a.kta_number}</>}
                             {a.tshirt_size && <> · {tr('Kaos', 'Shirt')} {a.tshirt_size}</>}
                           </p>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {a.categories.map((c) => (
-                              <Badge key={c.id} tone="crimson">{c.category_name} · {c.class_code} {c.class_name}</Badge>
-                            ))}
-                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-4 sm:flex-col sm:items-end">
-                          <div className="sm:text-right">
-                            <p className="font-display text-lg font-bold">{rupiah(a.package.fee)}</p>
-                            <p className="text-xs text-muted-foreground">{pricingTypeLabel(a.package.pricing_type, lang)}</p>
-                          </div>
-                          {isOpen && (
-                            <div className="flex gap-2">
-                              <Btn size="sm" variant="ghost" disabled={!canEdit} onClick={() => { setFlash(''); setEditing(a) }} aria-label={tr('Ubah', 'Edit')}>
-                                <Pencil size={14} />
-                              </Btn>
-                              <Btn size="sm" variant="danger" disabled={!canEdit} onClick={() => { setDeleteError(''); setDeleting(a) }} aria-label={tr('Hapus', 'Delete')}>
-                                <Trash2 size={14} />
-                              </Btn>
-                            </div>
-                          )}
+                        <div className="flex shrink-0 flex-col items-end">
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
+                              a.package.pricing_type === PRICING_TYPE.EARLY_BIRD
+                                ? 'bg-[#f59e0b]/15 text-[#fbbf24] ring-[#f59e0b]/30'
+                                : 'bg-muted text-muted-foreground ring-white/10',
+                            )}
+                          >
+                            {pricingTypeLabel(a.package.pricing_type, lang)}
+                          </span>
+                          <p className="mt-1.5 font-display text-lg font-bold tabular-nums text-crimson">{rupiah(a.package.fee)}</p>
                         </div>
                       </div>
+
+                      <div className="mt-4 flex flex-wrap gap-2 border-t border-white/5 pt-4">
+                        {a.categories.map((c) => (
+                          <DisciplineBadge key={c.id} discipline={c.category_code}>
+                            <span className="font-bold">{c.category_name}</span>
+                            <span className="ml-1.5 opacity-70">{c.class_code} {c.class_name}</span>
+                          </DisciplineBadge>
+                        ))}
+                      </div>
+                      {isOpen && (
+                        <div className="mt-8 flex items-center justify-between gap-3">
+                          <Btn size="sm" variant="ghost" onClick={() => { setFlash(''); setEditing(a) }}>
+                            <Pencil size={13} /> {tr('Ubah', 'Edit')}
+                          </Btn>
+                          {/* Hapus sengaja samar supaya tidak terpencet; warna merah muncul saat hover. */}
+                          <button
+                            type="button"
+                            onClick={() => { setDeleteError(''); setDeleting(a) }}
+                            aria-label={tr('Hapus', 'Delete')}
+                            title={tr('Hapus atlet', 'Remove athlete')}
+                            className="rounded-md p-2 text-muted-foreground/50 transition-colors hover:bg-crimson/10 hover:text-crimson"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      )}
                     </article>
                   )
                 })}
@@ -234,30 +374,41 @@ export default function DojoDashboardBody() {
             {roster.totals.by_tier.length > 0 && (
               <div className="mt-6 rounded-lg border bg-card p-5 text-sm">
                 <p className="mb-3 font-display text-xs font-semibold uppercase tracking-[0.15em] text-muted-foreground">{tr('Rincian biaya', 'Fee breakdown')}</p>
-                <ul className="space-y-1.5">
+                <ul className="space-y-2">
                   {roster.totals.by_tier.map((t) => (
                     <li key={`${t.pricing_type}-${t.category_count}`} className="flex justify-between gap-4">
                       <span className="text-muted-foreground">
                         {pricingTypeLabel(t.pricing_type, lang)} · {t.category_count} {tr('disiplin', 'disc.')} × {t.athletes} {tr('atlet', 'athl.')}
                       </span>
-                      <span>{rupiah(t.price * t.athletes)}</span>
+                      <span className="tabular-nums">{rupiah(t.price * t.athletes)}</span>
                     </li>
                   ))}
+                  <li className="flex justify-between gap-4 border-t border-white/5 pt-2 font-semibold">
+                    <span>{tr('Total', 'Total')}</span>
+                    <span className="tabular-nums text-crimson">{rupiah(roster.totals.registration_fee)}</span>
+                  </li>
                 </ul>
               </div>
             )}
+
+            {/* Daftar harga (hanya terlihat setelah login pelatih) */}
+            <div className="mt-12">
+              <FeeTable packages={event.packages} period={roster.event.period} />
+            </div>
           </div>
 
           {/* Pembayaran */}
           <div>
-            <h2 className="mb-4 font-display text-3xl font-bold uppercase">{tr('Pembayaran', 'Payment')}</h2>
-            <ReceiptPanel
-              receipts={roster.receipts}
-              paymentInstructions={roster.event.payment_instructions}
-              totalFee={roster.totals.registration_fee}
-              canEdit={isOpen}
-              onChanged={loadRoster}
-            />
+            <div className="lg:sticky lg:top-28">
+              <h2 className="mb-4 font-display text-3xl font-bold uppercase">{tr('Pembayaran', 'Payment')}</h2>
+              <ReceiptPanel
+                receipts={roster.receipts}
+                paymentInstructions={roster.event.payment_instructions}
+                totalFee={roster.totals.registration_fee}
+                canEdit={isOpen}
+                onChanged={loadRoster}
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -273,7 +424,6 @@ export default function DojoDashboardBody() {
             key={editing === 'new' ? 'new' : `${editing.id}-${editing.version}`}
             event={event}
             athlete={editing === 'new' ? undefined : editing}
-            declarations={decl}
             onCancel={() => setEditing(null)}
             onStale={loadRoster}
             onSaved={async () => {
@@ -283,6 +433,19 @@ export default function DojoDashboardBody() {
             }}
           />
         )}
+      </Modal>
+
+      <Modal open={editingContact} onClose={() => setEditingContact(false)} title={tr('Kontak Dojo', 'Dojo Contact')} wide>
+        <ContactForm
+          endpoint="/dojo/profile"
+          initial={{ coach_name: roster.dojo.coach_name, phone: roster.dojo.phone, email: roster.dojo.email, city: roster.dojo.city }}
+          onCancel={() => setEditingContact(false)}
+          onSaved={async () => {
+            setFlash(tr('Kontak dojo disimpan.', 'Dojo contact saved.'))
+            setEditingContact(false)
+            await loadRoster()
+          }}
+        />
       </Modal>
 
       <Modal open={deleting !== null} onClose={() => setDeleting(null)} title={tr('Hapus Atlet', 'Remove Athlete')}>
@@ -296,6 +459,8 @@ export default function DojoDashboardBody() {
           <Btn variant="primary" onClick={confirmDelete} loading={busy}>{tr('Hapus', 'Remove')}</Btn>
         </div>
       </Modal>
+
+      <Toast message={flash} onDone={clearFlash} />
     </>
   )
 }

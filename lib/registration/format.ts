@@ -52,6 +52,26 @@ export function isClassEligible(cls: EventClass, age: number, gender: number): b
 }
 
 /**
+ * Alasan kenapa sebuah disiplin tak punya kelas untuk atlet ini (usia/gender).
+ * Mengembalikan null bila ada kelas yang layak, atau usia/gender belum diisi.
+ */
+export function eligibilityReason(classes: EventClass[], age: number | null, gender: number, lang: Lang): string | null {
+  if (age === null || gender === 0) return null
+  if (classes.some((k) => isClassEligible(k, age, gender))) return null
+  const forGender = classes.filter((k) => k.gender === 0 || k.gender === gender)
+  if (forGender.length === 0) {
+    return gender === 1
+      ? (lang === 'id' ? 'Khusus Putri' : 'Female only')
+      : (lang === 'id' ? 'Khusus Putra' : 'Male only')
+  }
+  const minAge = Math.min(...forGender.map((k) => k.min_age))
+  if (age < minAge) return lang === 'id' ? `Minimal umur ${minAge} tahun` : `Minimum age ${minAge}`
+  const maxAge = Math.max(...forGender.map((k) => k.max_age ?? -1))
+  if (maxAge >= 0 && age > maxAge) return lang === 'id' ? `Maksimal umur ${maxAge} tahun` : `Maximum age ${maxAge}`
+  return lang === 'id' ? 'Tidak ada kelas untuk usia ini' : 'No class for this age'
+}
+
+/**
  * Saran kelas dari berat badan (bawah eksklusif, atas inklusif, sama dengan master data).
  * Hanya saran: berat tidak membatasi pilihan karena kelas final ditentukan saat timbang resmi.
  */

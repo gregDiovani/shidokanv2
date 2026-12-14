@@ -1,11 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ChevronRight, Download, Plus } from 'lucide-react'
+import { ChevronRight, Download, FileText, Plus, Trash2, Upload } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { api, API_BASE, errorMessage, EVENT_SLUG, type AdminDojoRow, type PublicEvent } from '@/lib/registration/api'
-import { periodLabel, rupiah } from '@/lib/registration/format'
+import { formatDeadline, periodLabel, rupiah } from '@/lib/registration/format'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Modal, Notice, Stat } from '@/components/registration/ui'
 import PanitiaShell, { useAdminRole } from '@/components/registration/PanitiaShell'
 import AccessCodeNotice from '@/components/registration/AccessCodeNotice'
@@ -29,9 +29,13 @@ function PanitiaDashboard() {
   const [filters, setFilters] = useState({ category_id: '', class_id: '', has_receipts: '' })
   const [adding, setAdding] = useState(false)
 
-  useEffect(() => {
+  const reloadEvent = useCallback(() => {
     api<PublicEvent>(`/events/${EVENT_SLUG}`).then(setEvent).catch((err) => setError(errorMessage(err)))
   }, [])
+
+  useEffect(() => {
+    reloadEvent()
+  }, [reloadEvent])
 
   const load = useCallback(async () => {
     if (!event) return
@@ -93,6 +97,8 @@ function PanitiaDashboard() {
         <Stat label={tr('Total biaya', 'Total fee')} value={rupiah(totals.fee)} />
         <Stat label={tr('Dojo dengan bukti', 'Dojos with receipts')} value={totals.withReceipts} />
       </div>
+
+      <HandbookCard eventId={event.id} slug={event.slug} handbook={event.handbook} onChanged={reloadEvent} />
 
       {/* Filter */}
       <div className="grid grid-cols-1 gap-4 rounded-lg border bg-card p-5 sm:grid-cols-3">
@@ -264,5 +270,80 @@ function AddDojoForm({ eventId, onDone, onClose }: { eventId: string; onDone: ()
         <Btn type="submit" loading={saving}>{createdDojoId ? tr('Coba daftarkan lagi', 'Retry registration') : tr('Simpan', 'Save')}</Btn>
       </div>
     </form>
+  )
+}
+
+function HandbookCard({
+  eventId, slug, handbook, onChanged,
+}: { eventId: string; slug: string; handbook: PublicEvent['handbook']; onChanged: () => void }) {
+  const { lang } = useLanguage()
+  const tr = (id: string, en: string) => (lang === 'id' ? id : en)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function upload(file: File | undefined) {
+    setError('')
+    if (!file) return
+    if (file.type !== 'application/pdf') { setError(tr('Hanya file PDF.', 'PDF files only.')); return }
+    setBusy(true)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      await api(`/admin/events/${eventId}/handbook`, { method: 'POST', body: form })
+      if (inputRef.current) inputRef.current.value = ''
+      onChanged()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(tr('Hapus file Technical Handbook?', 'Delete the Technical Handbook file?'))) return
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/admin/events/${eventId}/handbook`, { method: 'DELETE' })
+      onChanged()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="rounded-lg border bg-card p-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-crimson/10 text-crimson">
+            <FileText size={18} />
+          </span>
+          <div>
+            <p className="font-display font-semibold uppercase tracking-wide">Technical Handbook (PDF)</p>
+            <p className="text-sm text-muted-foreground">
+              {handbook
+                ? `${tr('Terunggah', 'Uploaded')} · ${tr('diperbarui', 'updated')} ${formatDeadline(handbook.updated_at, lang)}`
+                : tr('Belum ada file. Unggah agar muncul di halaman juklak.', 'No file yet. Upload it to show on the handbook page.')}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {handbook && (
+            <a href={`${API_BASE}/events/${slug}/handbook`} target="_blank" rel="noopener noreferrer">
+              <Btn variant="ghost" size="sm"><Download size={14} /> {tr('Lihat', 'View')}</Btn>
+            </a>
+          )}
+          <Btn variant="outline" size="sm" onClick={() => inputRef.current?.click()} loading={busy}>
+            <Upload size={14} /> {handbook ? tr('Ganti file', 'Replace') : tr('Unggah PDF', 'Upload PDF')}
+          </Btn>
+          {handbook && <Btn variant="danger" size="sm" onClick={remove} disabled={busy}><Trash2 size={14} /></Btn>}
+          <input ref={inputRef} type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
+        </div>
+      </div>
+      {error && <Notice tone="error" className="mt-4">{error}</Notice>}
+    </div>
   )
 }

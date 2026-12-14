@@ -1,5 +1,7 @@
 const uuid = { type: "string", format: "uuid" } as const;
 
+// Pernyataan pelatih adalah kotak tersendiri (POST /dojo/declarations). Di endpoint atlet masih diterima
+// (opsional) supaya klien lama tidak ditolak, tetapi tidak lagi diperiksa.
 export const declarationsSchema = {
   type: "object",
   required: ["documents", "handbook", "data_accuracy"],
@@ -9,6 +11,10 @@ export const declarationsSchema = {
     handbook: { type: "boolean" },
     data_accuracy: { type: "boolean" },
   },
+} as const;
+
+export const acceptDeclarationsSchema = {
+  body: declarationsSchema,
 } as const;
 
 const categoriesSchema = {
@@ -44,7 +50,7 @@ export const idParam = {
 export const createAthleteSchema = {
   body: {
     type: "object",
-    required: ["id", "full_name", "birth_date", "gender", "weight", "categories", "declarations"],
+    required: ["id", "full_name", "birth_date", "gender", "weight", "categories"],
     additionalProperties: false,
     properties: { id: uuid, ...fieldProps, declarations: declarationsSchema },
   },
@@ -54,7 +60,7 @@ export const updateAthleteSchema = {
   params: idParam,
   body: {
     type: "object",
-    required: ["version", "declarations"],
+    required: ["version"],
     additionalProperties: false,
     properties: { version: { type: "integer", minimum: 1 }, ...fieldProps, declarations: declarationsSchema },
   },
@@ -74,7 +80,7 @@ export const deleteAthleteSchema = {
   params: idParam,
   body: {
     type: "object",
-    required: ["version", "declarations"],
+    required: ["version"],
     additionalProperties: false,
     properties: { version: { type: "integer", minimum: 1 }, declarations: declarationsSchema },
   },

@@ -43,6 +43,8 @@ export const KATA: Row[] = [
 ];
 
 export const KICKBOXING: Row[] = [
+  // Kelas anak gabungan (putra/putri), umur sampai 15 tahun, -55 kg.
+  ["KB0", "-55", 0, 6, 15, null, 55],
   ...weightClasses(1, 1, 15, 17, ["-55", "-60", "-65", "-70", "+70"], "KB"),
   ...weightClasses(6, 1, 18, null, ["-60", "-65", "-70", "-75", "-85", "+85"], "KB"),
   ...weightClasses(12, 2, 15, 17, ["-50", "-55", "+55"], "KB"),

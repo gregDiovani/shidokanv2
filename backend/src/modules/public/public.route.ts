@@ -19,7 +19,7 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
     const event = ev.rows[0];
     if (!event) throw notFound("Event tidak ditemukan");
 
-    const [cats, classes, packages, dojos] = await Promise.all([
+    const [cats, classes, packages, dojos, handbook] = await Promise.all([
       deps.pool.query(`SELECT id, code, name FROM event_categories WHERE event_id = $1 AND is_active ORDER BY code`, [event.id]),
       deps.pool.query(
         `SELECT k.id, k.event_category_id, k.code, k.name, k.gender, k.min_age, k.max_age, k.min_weight, k.max_weight
@@ -39,6 +39,11 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
           WHERE dr.event_id = $1 AND dr.access_enabled AND d.is_active ORDER BY d.name`,
         [event.id],
       ),
+      // Tidak mengambil BYTEA di query daftar; cukup tahu ada/tidaknya + waktu update.
+      deps.pool.query(
+        `SELECT updated_at FROM event_documents WHERE event_id = $1 AND kind = 'handbook'`,
+        [event.id],
+      ),
     ]);
     const now = await deps.clock.now();
     return {
@@ -48,6 +53,27 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
       categories: cats.rows.map((c) => ({ ...c, classes: classes.rows.filter((k) => k.event_category_id === c.id) })),
       packages: packages.rows,
       dojos: dojos.rows,
+      handbook: handbook.rows[0] ? { updated_at: handbook.rows[0].updated_at } : null,
     };
+  });
+
+  // Unduh/preview Technical Handbook (PDF) event. Publik.
+  app.get("/:slug/handbook", {
+    schema: { params: { type: "object", required: ["slug"], properties: { slug: { type: "string", maxLength: 150 } } } },
+  }, async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    const { rows } = await deps.pool.query(
+      `SELECT d.file_name, d.mime_type, d.file_data
+         FROM event_documents d JOIN events e ON e.id = d.event_id
+        WHERE e.slug = $1 AND e.is_active AND d.kind = 'handbook'`,
+      [slug],
+    );
+    if (!rows[0]) throw notFound("Technical Handbook belum tersedia");
+    const asciiName = rows[0].file_name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
+    return reply
+      .header("Content-Type", rows[0].mime_type)
+      .header("Content-Disposition", `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(rows[0].file_name)}`)
+      .header("X-Content-Type-Options", "nosniff")
+      .send(rows[0].file_data);
   });
 }

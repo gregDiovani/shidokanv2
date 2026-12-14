@@ -57,6 +57,7 @@ export interface PublicEvent {
   categories: EventCategory[]
   packages: PricingPackage[]
   dojos: { id: string; name: string; city: string }[]
+  handbook: { updated_at: string } | null
 }
 
 export interface Declarations {
@@ -118,7 +119,7 @@ export interface Roster {
     server_time: string
     period: Period
   }
-  dojo: { id: string; dojo_code: string; name: string; city: string; coach_name: string; phone: string }
+  dojo: { id: string; dojo_code: string; name: string; city: string; coach_name: string; phone: string; email: string }
   registration: { id: string; version: number; access_enabled: boolean; declarations_accepted_at: string | null }
   athletes: Athlete[]
   receipts: Receipt[]
