@@ -10,11 +10,11 @@ import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH, TOURNAMENT } from '@/lib/registration/event-info'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
 import {
-  ageRangeLabel, formatDate, genderLabel, periodLabel,
+  ageRangeLabel, formatDate, genderLabel,
 } from '@/lib/registration/format'
 import DeadlineTimeline from '@/components/registration/DeadlineTimeline'
 import RegisteredStats from '@/components/registration/RegisteredStats'
-import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
+import { Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 import { useLoginCaptcha } from '@/components/registration/Turnstile'
 
 export default function RegistrationPageBody({ initialEvent = null }: { initialEvent?: PublicEvent | null }) {
@@ -82,8 +82,6 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
     return <div className="pt-32"><LoadingScreen label={tr('Memuat event…', 'Loading event…')} /></div>
   }
 
-  const period = periodLabel(event.period, lang)
-
   return (
     <>
       {/* Header */}
@@ -98,15 +96,10 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
         </div>
       <div className="mx-auto max-w-7xl px-4 pb-12 pt-40 sm:px-6 lg:px-8">
         <Eyebrow>{tr('Pendaftaran Turnamen', 'Tournament Registration')}</Eyebrow>
-        <h1 className="text-gold mb-6 max-w-4xl text-balance font-display text-5xl font-bold uppercase leading-none tracking-tight sm:text-6xl md:text-7xl">
+        {/* Status & tanggal tidak diulang di sini: sudah tampil di garis waktu di bawah. */}
+        <h1 className="text-gold max-w-4xl text-balance font-display text-5xl font-bold uppercase leading-none tracking-tight sm:text-6xl md:text-7xl">
           {event.name}
         </h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge tone={period.tone === 'open' ? 'crimson' : 'muted'}>{period.text}</Badge>
-          <span className="text-sm text-muted-foreground">
-            {tr('Hari pertandingan', 'Competition day')}: {formatDate(event.event_date, lang)}
-          </span>
-        </div>
       </div>
       </section>
 
