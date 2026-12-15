@@ -7,6 +7,7 @@ import { motion } from 'framer-motion'
 import { CalendarDays, MapPin, Scale, Trophy } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { TOURNAMENT, tournamentPhase } from '@/lib/registration/event-info'
+import { RegisteredStatsLine } from '@/components/registration/RegisteredStats'
 
 export default function TournamentHighlight() {
   const { lang } = useLanguage()
@@ -111,6 +112,9 @@ export default function TournamentHighlight() {
               </span>
             ))}
           </div>
+
+          {/* Muncul otomatis setelah minimal 5 dojo atau 30 atlet terdaftar. */}
+          <RegisteredStatsLine className="mt-6" />
 
           <div className="mt-8 space-y-3">
             {[
