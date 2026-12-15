@@ -31,6 +31,11 @@ latest=$(ls -t "$BACKUP_DIR/${DB_NAME}"_[0-9]*.dump 2>/dev/null | head -1 || tru
 dump_file=$(basename "$latest")
 
 if [ "$FROM_B2" = "--from-b2" ]; then
+  # Pakai dump terbaru yang SUDAH ada di B2: dump lokal yang baru dibuat (mis. pre-deploy)
+  # belum tersalin sampai offsite-backup berikutnya jalan.
+  dump_file=$(rclone lsf b2crypt:postgres --include "${DB_NAME}_[0-9]*.dump" | sort | tail -1)
+  [ -n "$dump_file" ] || { echo "GAGAL: tidak ada dump $DB_NAME di B2" >&2; exit 1; }
+  latest="$BACKUP_DIR/$dump_file"
   echo "== Unduh $dump_file dari B2 (hanya baca)"
   rclone copy b2crypt:postgres "$WORK_DIR" --include "$dump_file" -v
   [ -f "$WORK_DIR/$dump_file" ] || { echo "GAGAL: $dump_file tidak ada di B2" >&2; exit 1; }
