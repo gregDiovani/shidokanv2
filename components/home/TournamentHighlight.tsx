@@ -93,7 +93,7 @@ export default function TournamentHighlight() {
           </div>
 
           <h2 className="font-display text-5xl font-bold uppercase leading-[0.95] tracking-tight sm:text-6xl">
-            {TOURNAMENT.name}
+            <span className="text-gold">{TOURNAMENT.name}</span>
             <br />
             <span className="text-crimson">{TOURNAMENT.year}</span>
           </h2>

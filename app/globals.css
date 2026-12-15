@@ -78,6 +78,9 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* Untuk <span> yang terlipat ke beberapa baris (di HP): tiap baris mendapat gradasi utuh sendiri. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   /* Bayangan tipis agar huruf tetap tegas di atas latar poster. */
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
 }
