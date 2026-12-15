@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { Check, Download, LayoutGrid, List, LogOut, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import Link from 'next/link'
+import { Check, Download, LayoutGrid, List, LogOut, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
-import { REGISTRATION_PATH } from '@/lib/registration/event-info'
+import { REGISTRATION_PATH, TOURNAMENT } from '@/lib/registration/event-info'
 import {
   api, API_BASE, ApiError, errorMessage, EVENT_SLUG, setCsrfToken,
   type Athlete, type Declarations, type PublicEvent, type Roster, type SessionInfo,
@@ -271,6 +272,14 @@ export default function DojoDashboardBody() {
                 <Download size={14} /> {tr('Unduh Juklak (PDF)', 'Download Handbook (PDF)')}
               </a>
             )}
+            {roster.athletes.length > 0 && (
+              <Link
+                href={`${REGISTRATION_PATH}/dojo/cetak`}
+                className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-background/70 px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-foreground backdrop-blur-sm transition-colors hover:border-crimson/50 hover:text-crimson"
+              >
+                <Printer size={14} /> {tr('Cetak daftar peserta (PDF)', 'Print participant list (PDF)')}
+              </Link>
+            )}
             <Btn variant="ghost" size="sm" onClick={logout} className="bg-background/70 backdrop-blur-sm"><LogOut size={14} /> {tr('Keluar', 'Sign out')}</Btn>
           </div>
         </div>
@@ -278,6 +287,7 @@ export default function DojoDashboardBody() {
           registrationStart={roster.event.registration_start}
           earlyBirdEnd={roster.event.early_bird_end}
           registrationEnd={roster.event.registration_end}
+          weighInDate={TOURNAMENT.weighInDate}
           eventDate={roster.event.event_date}
           serverTime={roster.event.server_time}
         />
