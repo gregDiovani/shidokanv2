@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
+import { ChevronDown, KeyRound } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
-import { REGISTRATION_PATH } from '@/lib/registration/event-info'
+import { REGISTRATION_PATH, TOURNAMENT } from '@/lib/registration/event-info'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
 import {
-  ageRangeLabel, formatDate, formatDeadline, genderLabel, lastMinuteOf, periodLabel,
+  ageRangeLabel, formatDate, genderLabel, periodLabel,
 } from '@/lib/registration/format'
+import DeadlineTimeline from '@/components/registration/DeadlineTimeline'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 import { useLoginCaptcha } from '@/components/registration/Turnstile'
 
@@ -101,19 +102,16 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-5">
           {/* Info event */}
           <div className="space-y-10 lg:col-span-3">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {[
-                { icon: CalendarDays, label: tr('Dibuka', 'Opens'), value: formatDeadline(event.registration_start, lang) },
-                { icon: Clock, label: tr('Early Bird s.d.', 'Early Bird until'), value: formatDeadline(lastMinuteOf(event.early_bird_end), lang) },
-                { icon: Trophy, label: tr('Ditutup', 'Closes'), value: formatDeadline(lastMinuteOf(event.registration_end), lang) },
-              ].map(({ icon: Icon, label, value }) => (
-                <div key={label} className="rounded-lg border bg-card p-5">
-                  <Icon size={18} className="mb-3 text-crimson" />
-                  <p className="font-display text-xs font-semibold uppercase tracking-[0.15em] text-muted-foreground">{label}</p>
-                  <p className="mt-1 text-sm text-foreground">{value}</p>
-                </div>
-              ))}
-            </div>
+            {/* Garis waktu yang sama dengan dashboard dojo, supaya tenggat terbaca seragam. */}
+            <DeadlineTimeline
+              className="mt-0"
+              registrationStart={event.registration_start}
+              earlyBirdEnd={event.early_bird_end}
+              registrationEnd={event.registration_end}
+              weighInDate={TOURNAMENT.weighInDate}
+              eventDate={event.event_date}
+              serverTime={event.server_time}
+            />
 
             {/* Kelas */}
             <div>
