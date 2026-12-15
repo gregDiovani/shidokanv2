@@ -482,8 +482,9 @@ export default function DojoDashboardBody() {
                         <li key={a.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/3 sm:px-5">
                           <div className="flex min-w-0 flex-1 flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
                             <div className="min-w-0 md:w-56 md:shrink-0">
-                              <p className="truncate font-semibold uppercase">{a.full_name}</p>
-                              <p className="truncate text-xs text-muted-foreground">{meta}</p>
+                              {/* Nama dibiarkan turun baris (tidak dipotong) supaya nama panjang tetap terbaca lengkap. */}
+                              <p className="font-semibold uppercase leading-snug wrap-break-word">{a.full_name}</p>
+                              <p className="text-xs text-muted-foreground">{meta}</p>
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                               {a.categories.map((c) => (
