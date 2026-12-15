@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Check, Download, LayoutGrid, List, LogOut, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react'
+import { Check, Download, FileText, LayoutGrid, List, LogOut, Pencil, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH, TOURNAMENT } from '@/lib/registration/event-info'
 import {
@@ -272,14 +272,6 @@ export default function DojoDashboardBody() {
                 <Download size={14} /> {tr('Unduh Juklak (PDF)', 'Download Handbook (PDF)')}
               </a>
             )}
-            {roster.athletes.length > 0 && (
-              <Link
-                href={`${REGISTRATION_PATH}/dojo/cetak`}
-                className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-background/70 px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-foreground backdrop-blur-sm transition-colors hover:border-crimson/50 hover:text-crimson"
-              >
-                <Printer size={14} /> {tr('Cetak daftar peserta (PDF)', 'Print participant list (PDF)')}
-              </Link>
-            )}
             <Btn variant="ghost" size="sm" onClick={logout} className="bg-background/70 backdrop-blur-sm"><LogOut size={14} /> {tr('Keluar', 'Sign out')}</Btn>
           </div>
         </div>
@@ -333,16 +325,40 @@ export default function DojoDashboardBody() {
 
               <div className="mt-4 space-y-3">
                 {DECL_ITEMS.map((d) => (
-                  <label key={d.key} className="flex cursor-pointer items-start gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={decl[d.key]}
-                      disabled={accepted || !isOpen}
-                      onChange={(e) => setDecl((p) => ({ ...p, [d.key]: e.target.checked }))}
-                      className="mt-0.5 size-4 shrink-0 accent-crimson disabled:opacity-60"
-                    />
-                    <span className={decl[d.key] ? 'text-foreground' : 'text-muted-foreground'}>{lang === 'id' ? d.id : d.en}</span>
-                  </label>
+                  <div key={d.key}>
+                    <label className="flex cursor-pointer items-start gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={decl[d.key]}
+                        disabled={accepted || !isOpen}
+                        onChange={(e) => setDecl((p) => ({ ...p, [d.key]: e.target.checked }))}
+                        className="mt-0.5 size-4 shrink-0 accent-crimson disabled:opacity-60"
+                      />
+                      <span className={decl[d.key] ? 'text-foreground' : 'text-muted-foreground'}>{lang === 'id' ? d.id : d.en}</span>
+                    </label>
+                    {/* Juklak diletakkan di pernyataan yang merujuknya, supaya dibaca sebelum dicentang.
+                        Di luar <label> agar klik unduh tidak ikut mencentang. */}
+                    {d.key === 'handbook' && event.handbook && (
+                      <a
+                        href={`${API_BASE}/events/${roster.event.slug}/handbook`}
+                        download="Technical Handbook Samurai Dream Cup II 2027.pdf"
+                        className="ml-7 mt-2.5 flex max-w-md items-center gap-3 rounded-lg border border-crimson/30 bg-crimson/5 px-3.5 py-2.5 transition-colors hover:border-crimson/60 hover:bg-crimson/10"
+                      >
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-crimson/15 text-crimson">
+                          <FileText size={18} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-foreground">Technical Handbook (PDF)</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {tr('Mohon dibaca sebelum mencentang pernyataan ini.', 'Please read before ticking this declaration.')}
+                          </span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wider text-crimson">
+                          <Download size={14} /> {tr('Unduh', 'Download')}
+                        </span>
+                      </a>
+                    )}
+                  </div>
                 ))}
               </div>
 
@@ -460,6 +476,16 @@ export default function DojoDashboardBody() {
                       ))}
                     </div>
                   )}
+                </div>
+
+                {/* Dekat daftar atlet supaya pelatih menemukannya saat memeriksa peserta. Selalu mencetak semua atlet, bukan hasil filter. */}
+                <div className="flex justify-end">
+                  <Link
+                    href={`${REGISTRATION_PATH}/dojo/cetak`}
+                    className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-background/70 px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-foreground transition-colors hover:border-crimson/50 hover:text-crimson"
+                  >
+                    <Printer size={14} /> {tr('Cetak daftar peserta (PDF)', 'Print participant list (PDF)')}
+                  </Link>
                 </div>
 
                 {filteredAthletes.length === 0 && (
