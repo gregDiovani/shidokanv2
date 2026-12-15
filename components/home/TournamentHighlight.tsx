@@ -53,7 +53,14 @@ export default function TournamentHighlight() {
               alt={slideAlt(poster.kind)}
               fill
               // Lebar kolom poster sebenarnya: maks. ~500px di desktop, 448px (max-w-md) di layar kecil.
-              sizes="(min-width: 1024px) 500px, (min-width: 448px) 448px, 100vw"
+              // Foto venue mendatar (16:9) di kotak tegak (3:4) dengan object-cover, jadi yang tampil hanya
+              // bagian tengahnya: lebar gambar yang dibutuhkan ±2,4× lebar kotak. Tanpa ini Next mengirim
+              // versi 640px yang lalu diperbesar browser sehingga terlihat pecah.
+              sizes={
+                poster.kind === 'venue'
+                  ? '(min-width: 1024px) 1200px, (min-width: 448px) 1080px, 240vw'
+                  : '(min-width: 1024px) 500px, (min-width: 448px) 448px, 100vw'
+              }
               className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
           </a>
