@@ -198,6 +198,27 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
             <strong className="text-foreground">{rupiah(pendingQuote.new_fee)}</strong>{' '}
             <span className="text-sm">({pricingTypeLabel(pendingQuote.pricing_type, lang)})</span>
           </p>
+          {pendingQuote.difference !== null && pendingQuote.difference !== 0 && (
+            <p className="mt-3 rounded-md border bg-background/60 px-3 py-2">
+              {pendingQuote.difference > 0 ? (
+                <>
+                  {tr('Selisih:', 'Difference:')} <strong className="text-foreground">+{rupiah(pendingQuote.difference)}</strong>.{' '}
+                  {tr(
+                    'Bila biaya lama sudah ditransfer, cukup transfer selisih ini.',
+                    'If the previous fee was already paid, transfer only this difference.',
+                  )}
+                </>
+              ) : (
+                <>
+                  {tr('Biaya turun', 'Fee decreases by')} <strong className="text-foreground">{rupiah(-pendingQuote.difference)}</strong>.{' '}
+                  {tr(
+                    'Biaya yang sudah ditransfer tidak dapat dikembalikan.',
+                    'Fees already transferred are non-refundable.',
+                  )}
+                </>
+              )}
+            </p>
+          )}
           {pendingQuote.normal_reprice_warning && (
             <p className="mt-2">
               {tr(

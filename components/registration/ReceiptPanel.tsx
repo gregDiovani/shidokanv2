@@ -149,6 +149,15 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
             <p className="font-display text-3xl font-bold tabular-nums text-crimson">{rupiah(totalFee)}</p>
             {totalFee > 0 && <CopyButton value={String(totalFee)} />}
           </div>
+          {canEdit && (
+            // Nominal transfer tidak dicatat sistem; pengecekan selisih tetap oleh pelatih dan panitia.
+            <Notice className="mt-4" title={tr('Perubahan setelah transfer', 'Changes after transfer')}>
+              {tr(
+                'Apabila ada penambahan atau perubahan atlet setelah transfer, mohon periksa kembali total biaya dan transfer selisihnya.',
+                'If athletes are added or changed after you transfer, please re-check the total and transfer the difference.',
+              )}
+            </Notice>
+          )}
         </div>
 
         <div className="border-t border-crimson/20 bg-crimson/5 p-6">
