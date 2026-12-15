@@ -7,7 +7,7 @@ import {
   type Athlete, type PricingType, type PublicEvent, type Quote,
 } from '@/lib/registration/api'
 import {
-  ageOn, classLabel, eligibilityReason, findPackage, isClassEligible, pricingTypeLabel, rupiah, suggestClass, TSHIRT_SIZES,
+  ageOn, classLabel, eligibilityReason, findPackage, isClassEligible, pricingTypeLabel, rupiah, suggestClass,
 } from '@/lib/registration/format'
 import { Info } from 'lucide-react'
 import { TOURNAMENT } from '@/lib/registration/event-info'
@@ -40,7 +40,6 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
   const [gender, setGender] = useState<0 | 1 | 2>(athlete?.gender ?? 0)
   const [weight, setWeight] = useState(athlete ? String(athlete.weight) : '')
   const [kta, setKta] = useState(athlete?.kta_number ?? '')
-  const [tshirt, setTshirt] = useState(athlete?.tshirt_size ?? '')
   const [cats, setCats] = useState<Record<string, CategoryState>>(() => {
     const init: Record<string, CategoryState> = {}
     for (const c of event.categories) {
@@ -105,7 +104,6 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
     return added ? event.period.pricingType : athlete.package.pricing_type
   }, [athlete, event.period, selected])
   const estimate = estimatedType && count > 0 ? findPackage(event.packages, estimatedType, count) : undefined
-  const showTshirt = !!estimate?.includes_tshirt
 
   function payloadFields() {
     return {
@@ -114,7 +112,8 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
       gender: gender as 1 | 2,
       weight: weightNum as number,
       kta_number: kta.trim() || null,
-      tshirt_size: showTshirt ? tshirt || null : null,
+      // Hadiah Early Bird kini tas lipat (bukan kaos), jadi ukuran kaos tidak ditanyakan lagi.
+      // tshirt_size sengaja tidak dikirim: saat ubah atlet, backend mempertahankan nilai lama bila field tidak ada.
       categories: selected.map((c) => ({ event_category_id: c.id, event_class_id: cats[c.id].classId })),
     }
   }
@@ -128,7 +127,6 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
     for (const c of selected) {
       if (!cats[c.id].classId) return tr(`Pilih kelas untuk ${c.name}.`, `Select a class for ${c.name}.`)
     }
-    if (showTshirt && !tshirt) return tr('Pilih ukuran kaos.', 'Select T-shirt size.')
     return null
   }
 
@@ -404,15 +402,6 @@ export default function AthleteForm({ event, athlete, onSaved, onCancel, onStale
           })}
         </div>
       </div>
-
-      {showTshirt && (
-        <Field label={tr('Ukuran kaos', 'T-shirt size')} htmlFor="tshirt" required>
-          <select id="tshirt" value={tshirt} onChange={(e) => setTshirt(e.target.value)} className={inputClass}>
-            <option value="">{tr('— Pilih ukuran —', '— Select size —')}</option>
-            {TSHIRT_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </Field>
-      )}
 
       {/* Estimasi biaya */}
       <div className="flex items-center justify-between rounded-md border bg-background px-5 py-4">

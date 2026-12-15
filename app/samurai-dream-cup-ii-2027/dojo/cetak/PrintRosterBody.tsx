@@ -133,14 +133,13 @@ export default function PrintRosterBody() {
               <th className="py-2 pr-2 font-semibold">{tr('JK', 'Sex')}</th>
               <th className="py-2 pr-2 text-right font-semibold">{tr('Usia', 'Age')}</th>
               <th className="py-2 pr-2 text-right font-semibold">{tr('Berat', 'Weight')}</th>
-              <th className="py-2 pr-2 font-semibold">{tr('Kaos', 'Shirt')}</th>
               <th className="py-2 font-semibold">{tr('Disiplin & kelas', 'Discipline & class')}</th>
             </tr>
           </thead>
           <tbody>
             {athletes.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-6 text-center text-neutral-500">{tr('Belum ada atlet terdaftar.', 'No athletes registered yet.')}</td>
+                <td colSpan={6} className="py-6 text-center text-neutral-500">{tr('Belum ada atlet terdaftar.', 'No athletes registered yet.')}</td>
               </tr>
             )}
             {athletes.map((a, i) => {
@@ -153,7 +152,6 @@ export default function PrintRosterBody() {
                   <td className="py-2 pr-2">{genderLabel(a.gender, lang)}</td>
                   <td className="py-2 pr-2 text-right tabular-nums">{age ?? '—'}</td>
                   <td className="py-2 pr-2 text-right tabular-nums">{a.weight} kg</td>
-                  <td className="py-2 pr-2">{a.tshirt_size ?? '—'}</td>
                   <td className="py-2">
                     {a.categories.map((c) => (
                       <div key={c.id}>{c.category_name} {weightLabel(c.class_name)}</div>

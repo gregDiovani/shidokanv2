@@ -213,7 +213,7 @@ Majukan deadline ke beberapa menit dari sekarang. Event dan data atlet tetap; ha
 npm run db:seed-master -- --early-bird-end=+3m --registration-end=+6m --confirm-db=shidokan_staging
 ```
 
-Buka dashboard dojo: sebelum menit ke-3 atlet baru dapat harga Early Bird, setelahnya Normal (tanpa kaos), dan setelah menit ke-6 dashboard hanya-baca. Selesai uji, **wajib** kembalikan ke tanggal resmi (1 Jan & 16 Jan 2027, 00.00 WIB):
+Buka dashboard dojo: sebelum menit ke-3 atlet baru dapat harga Early Bird, setelahnya Normal (tanpa tas lipat), dan setelah menit ke-6 dashboard hanya-baca. Selesai uji, **wajib** kembalikan ke tanggal resmi (1 Jan & 16 Jan 2027, 00.00 WIB):
 
 ```bash
 npm run db:seed-master -- --restore-deadlines --confirm-db=shidokan_staging
