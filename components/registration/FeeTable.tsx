@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { useLanguage } from '@/lib/i18n'
 import type { Period, PublicEvent } from '@/lib/registration/api'
-import { formatShortDeadline, pricingTypeLabel, rupiah, PRICING_TYPE } from '@/lib/registration/format'
+import { formatShortDeadline, lastMinuteOf, pricingTypeLabel, rupiah, PRICING_TYPE } from '@/lib/registration/format'
 import { Badge } from './ui'
 
 /** Kategori tunggal persis seperti tabel biaya di juklak. */
@@ -34,7 +34,8 @@ export default function FeeTable({
     return (count: number, type: number) => map.get(count)?.[type]
   }, [packages])
 
-  const ebDate = formatShortDeadline(earlyBirdEnd, lang)
+  // Batas eksklusif (1 Jan 00.00 WIB) → tampil sebagai hari terakhir yang masih Early Bird (31 Des).
+  const ebDate = formatShortDeadline(lastMinuteOf(earlyBirdEnd), lang)
   const rows: { label: string; count: number }[] = [
     ...SINGLE_CATEGORIES.map((label) => ({ label, count: 1 })),
     { label: tr('2 kategori', '2 categories'), count: 2 },

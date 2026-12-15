@@ -27,6 +27,15 @@ export function formatDeadline(value: string, lang: Lang): string {
   return `${text} WIB`
 }
 
+/**
+ * Batas Early Bird/pendaftaran di database bersifat eksklusif (00.00 WIB hari berikutnya).
+ * Untuk tampilan dimundurkan satu menit, supaya pelatih membaca "15 Januari pukul 23.59 WIB"
+ * dan tidak mengira tanggal 16 masih buka. Waktu tutup sebenarnya tidak berubah.
+ */
+export function lastMinuteOf(value: string): string {
+  return new Date(new Date(value).getTime() - 60_000).toISOString()
+}
+
 /** Tanggal deadline singkat dalam WIB, mis. "31 Des 2026" (seperti di juklak). */
 export function formatShortDeadline(value: string, lang: Lang): string {
   return new Date(value).toLocaleDateString(locale(lang), {

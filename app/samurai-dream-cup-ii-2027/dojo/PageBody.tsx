@@ -16,9 +16,9 @@ import AthleteForm from '@/components/registration/AthleteForm'
 import ReceiptPanel from '@/components/registration/ReceiptPanel'
 import ContactForm from '@/components/registration/ContactForm'
 import FeeTable from '@/components/registration/FeeTable'
+import DeadlineTimeline from '@/components/registration/DeadlineTimeline'
 import { cn } from '@/lib/utils'
 
-const DAY = 86_400_000
 const PAGE_SIZE = 10
 // Pilihan tampilan daftar atlet disimpan di browser supaya pelatih tidak perlu memilih ulang tiap kali masuk.
 const VIEW_KEY = 'shidokan.dojo.athlete-view'
@@ -217,11 +217,6 @@ export default function DojoDashboardBody() {
     listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const now = new Date(roster.event.server_time).getTime()
-  const daysLeft = Math.max(0, Math.ceil((new Date(roster.event.registration_end).getTime() - now) / DAY))
-  const earlyBirdMs = new Date(roster.event.early_bird_end).getTime() - now
-  const earlyBirdDays = earlyBirdMs > 0 ? Math.ceil(earlyBirdMs / DAY) : 0
-
   const subtitle = [
     filled(roster.dojo.coach_name) && roster.dojo.coach_name,
     filled(roster.dojo.city) && roster.dojo.city,
@@ -279,15 +274,13 @@ export default function DojoDashboardBody() {
             <Btn variant="ghost" size="sm" onClick={logout} className="bg-background/70 backdrop-blur-sm"><LogOut size={14} /> {tr('Keluar', 'Sign out')}</Btn>
           </div>
         </div>
-        {isOpen && (
-          <p className="mt-4 text-sm text-muted-foreground">
-            {tr('Ditutup', 'Closes')} {formatDeadline(roster.event.registration_end, lang)}{' '}
-            <span className="text-foreground">({daysLeft} {tr('hari lagi', 'days left')})</span>
-            {earlyBirdDays > 0 && (
-              <> · {tr('Early Bird berakhir', 'Early Bird ends')} {formatDeadline(roster.event.early_bird_end, lang)}</>
-            )}
-          </p>
-        )}
+        <DeadlineTimeline
+          registrationStart={roster.event.registration_start}
+          earlyBirdEnd={roster.event.early_bird_end}
+          registrationEnd={roster.event.registration_end}
+          eventDate={roster.event.event_date}
+          serverTime={roster.event.server_time}
+        />
       </div>
       </section>
 
