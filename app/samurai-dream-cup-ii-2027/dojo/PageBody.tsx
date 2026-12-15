@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { Check, Download, LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, Download, LayoutGrid, List, LogOut, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import {
@@ -11,7 +11,7 @@ import {
   type Athlete, type Declarations, type PublicEvent, type Roster, type SessionInfo,
 } from '@/lib/registration/api'
 import { ageOn, formatDeadline, genderLabel, periodLabel, PRICING_TYPE, pricingTypeLabel, rupiah, weightLabel } from '@/lib/registration/format'
-import { Btn, DisciplineBadge, Eyebrow, LoadingScreen, Modal, Notice, Pagination, Stat, Toast } from '@/components/registration/ui'
+import { Btn, DisciplineBadge, Eyebrow, inputClass, LoadingScreen, Modal, Notice, Pagination, Stat, Toast } from '@/components/registration/ui'
 import AthleteForm from '@/components/registration/AthleteForm'
 import ReceiptPanel from '@/components/registration/ReceiptPanel'
 import ContactForm from '@/components/registration/ContactForm'
@@ -20,6 +20,9 @@ import { cn } from '@/lib/utils'
 
 const DAY = 86_400_000
 const PAGE_SIZE = 10
+// Pilihan tampilan daftar atlet disimpan di browser supaya pelatih tidak perlu memilih ulang tiap kali masuk.
+const VIEW_KEY = 'shidokan.dojo.athlete-view'
+type ListView = 'compact' | 'card'
 const NO_DECL: Declarations = { documents: false, handbook: false, data_accuracy: false }
 
 const DECL_ITEMS: { key: keyof Declarations; id: string; en: string }[] = [
@@ -61,6 +64,9 @@ export default function DojoDashboardBody() {
   const [declSaving, setDeclSaving] = useState(false)
   const [declError, setDeclError] = useState('')
   const [page, setPage] = useState(1)
+  const [view, setView] = useState<ListView>('compact')
+  const [query, setQuery] = useState('')
+  const [discFilter, setDiscFilter] = useState('') // '' = semua disiplin
   const listRef = useRef<HTMLDivElement>(null)
   const clearFlash = useCallback(() => setFlash(''), [])
 
@@ -97,6 +103,25 @@ export default function DojoDashboardBody() {
       }
     })()
   }, [loadRoster, router])
+
+  // Dibaca setelah mount (bukan di useState) supaya HTML server dan client sama saat hydration.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(VIEW_KEY)
+      if (saved === 'card' || saved === 'compact') setView(saved)
+    } catch {
+      // localStorage bisa diblokir (mode privat); pakai bawaan saja.
+    }
+  }, [])
+
+  function changeView(v: ListView) {
+    setView(v)
+    try {
+      localStorage.setItem(VIEW_KEY, v)
+    } catch {
+      // Gagal simpan tidak masalah; pilihan tetap berlaku sampai halaman ditutup.
+    }
+  }
 
   // Kalau pernyataan sudah pernah disetujui, tampilkan ketiga centang dalam keadaan tercentang.
   useEffect(() => {
@@ -158,11 +183,35 @@ export default function DojoDashboardBody() {
   const isOpen = roster.event.period.open
   const period = periodLabel(roster.event.period, lang)
 
-  // Pagination daftar atlet; halaman dijepit supaya tetap valid setelah atlet dihapus.
-  const totalPages = Math.max(1, Math.ceil(roster.athletes.length / PAGE_SIZE))
+  // Pilihan disiplin diambil dari atlet yang sudah terdaftar, supaya filter tidak menampilkan disiplin yang hasilnya pasti kosong.
+  const disciplines = new Map<string, { name: string; count: number }>()
+  for (const a of roster.athletes) {
+    for (const code of new Set(a.categories.map((c) => c.category_code))) {
+      const name = a.categories.find((c) => c.category_code === code)!.category_name
+      const d = disciplines.get(code)
+      disciplines.set(code, { name, count: (d?.count ?? 0) + 1 })
+    }
+  }
+  // Filter yang tersimpan bisa tidak berlaku lagi setelah atlet terakhir disiplin itu dihapus.
+  const activeDisc = disciplines.has(discFilter) ? discFilter : ''
+  const q = query.trim().toLowerCase()
+  const filteredAthletes = roster.athletes.filter(
+    (a) =>
+      (!q || a.full_name.toLowerCase().includes(q)) &&
+      (!activeDisc || a.categories.some((c) => c.category_code === activeDisc)),
+  )
+  const isFiltered = !!q || !!activeDisc
+  const resetFilter = () => {
+    setQuery('')
+    setDiscFilter('')
+    setPage(1)
+  }
+
+  // Pagination daftar atlet; halaman dijepit supaya tetap valid setelah atlet dihapus atau filter berubah.
+  const totalPages = Math.max(1, Math.ceil(filteredAthletes.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
   const pageStart = (currentPage - 1) * PAGE_SIZE
-  const pagedAthletes = roster.athletes.slice(pageStart, pageStart + PAGE_SIZE)
+  const pagedAthletes = filteredAthletes.slice(pageStart, pageStart + PAGE_SIZE)
   const goToPage = (p: number) => {
     setPage(p)
     listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -339,11 +388,35 @@ export default function DojoDashboardBody() {
                   {roster.athletes.length} {tr('atlet terdaftar', roster.athletes.length === 1 ? 'athlete registered' : 'athletes registered')}
                 </p>
               </div>
-              {isOpen && (
-                <Btn onClick={() => { setFlash(''); setEditing('new') }} className="shadow-[0_8px_24px_-8px] shadow-crimson/60">
-                  <Plus size={16} /> {tr('Tambah atlet', 'Add athlete')}
-                </Btn>
-              )}
+              <div className="flex items-center gap-2">
+                {roster.athletes.length > 0 && (
+                  <div role="group" aria-label={tr('Tampilan daftar', 'List view')} className="flex rounded-md border border-white/10 p-0.5">
+                    {([
+                      ['compact', List, tr('Ringkas', 'Compact')],
+                      ['card', LayoutGrid, tr('Kartu', 'Cards')],
+                    ] as const).map(([v, Icon, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => changeView(v)}
+                        aria-pressed={view === v}
+                        title={label}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                          view === v ? 'bg-white/10 text-foreground' : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        <Icon size={14} /> <span className="hidden sm:inline">{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {isOpen && (
+                  <Btn onClick={() => { setFlash(''); setEditing('new') }} className="shadow-[0_8px_24px_-8px] shadow-crimson/60">
+                    <Plus size={16} /> {tr('Tambah atlet', 'Add athlete')}
+                  </Btn>
+                )}
+              </div>
             </div>
 
             {roster.athletes.length === 0 ? (
@@ -352,7 +425,107 @@ export default function DojoDashboardBody() {
               </div>
             ) : (
               <div className="space-y-4">
-                {pagedAthletes.map((a) => {
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <div className="relative sm:w-64">
+                    <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(e) => { setQuery(e.target.value); setPage(1) }}
+                      placeholder={tr('Cari nama atlet…', 'Search athlete name…')}
+                      aria-label={tr('Cari nama atlet', 'Search athlete name')}
+                      className={cn(inputClass, 'py-2 pl-9')}
+                    />
+                  </div>
+                  {disciplines.size > 1 && (
+                    <div role="group" aria-label={tr('Filter disiplin', 'Discipline filter')} className="flex flex-wrap gap-1.5">
+                      {[['', { name: tr('Semua', 'All'), count: roster.athletes.length }] as const, ...disciplines].map(([code, d]) => (
+                        <button
+                          key={code || 'all'}
+                          type="button"
+                          onClick={() => { setDiscFilter(code); setPage(1) }}
+                          aria-pressed={activeDisc === code}
+                          className={cn(
+                            'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                            activeDisc === code
+                              ? 'border-crimson bg-crimson/15 text-foreground'
+                              : 'border-white/10 text-muted-foreground hover:border-white/25 hover:text-foreground',
+                          )}
+                        >
+                          {d.name} <span className="tabular-nums opacity-70">{d.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {filteredAthletes.length === 0 && (
+                  <div className="rounded-lg border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
+                    {tr('Tidak ada atlet yang cocok dengan filter.', 'No athletes match the filter.')}{' '}
+                    <button type="button" onClick={resetFilter} className="inline-flex items-center gap-1 font-semibold text-crimson hover:text-crimson-dark">
+                      <X size={13} /> {tr('Hapus filter', 'Clear filter')}
+                    </button>
+                  </div>
+                )}
+
+                {view === 'compact' && pagedAthletes.length > 0 && (
+                  <ul className="divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-card">
+                    {pagedAthletes.map((a) => {
+                      const age = ageOn(a.birth_date, roster.event.age_reference_date)
+                      const meta = [
+                        genderLabel(a.gender, lang),
+                        age != null ? `${age} ${tr('th', 'yrs')}` : null,
+                        `${a.weight} kg`,
+                        a.tshirt_size ? `${tr('Kaos', 'Shirt')} ${a.tshirt_size}` : null,
+                      ].filter(Boolean).join(' · ')
+                      return (
+                        <li key={a.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/3 sm:px-5">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
+                            <div className="min-w-0 md:w-56 md:shrink-0">
+                              <p className="truncate font-semibold uppercase">{a.full_name}</p>
+                              <p className="truncate text-xs text-muted-foreground">{meta}</p>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {a.categories.map((c) => (
+                                <DisciplineBadge key={c.id} discipline={c.category_code}>
+                                  <span title={`${c.class_code} · ${c.class_name}`}>{c.category_name} {weightLabel(c.class_name)}</span>
+                                </DisciplineBadge>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="font-display font-bold tabular-nums">{rupiah(a.package.fee)}</p>
+                            <p className="text-xs text-muted-foreground">{pricingTypeLabel(a.package.pricing_type, lang)}</p>
+                          </div>
+                          {isOpen && (
+                            <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
+                              <button
+                                type="button"
+                                onClick={() => { setFlash(''); setEditing(a) }}
+                                aria-label={tr(`Ubah ${a.full_name}`, `Edit ${a.full_name}`)}
+                                title={tr('Ubah atlet', 'Edit athlete')}
+                                className="rounded-md border p-2 text-muted-foreground transition-colors hover:border-white/30 hover:text-foreground"
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              {/* Hapus tetap samar; warna merah muncul saat hover supaya tidak terpencet. */}
+                              <button
+                                type="button"
+                                onClick={() => { setDeleteError(''); setDeleting(a) }}
+                                aria-label={tr(`Hapus ${a.full_name}`, `Remove ${a.full_name}`)}
+                                title={tr('Hapus atlet', 'Remove athlete')}
+                                className="rounded-md border p-2 text-muted-foreground transition-colors hover:border-crimson/40 hover:bg-crimson/10 hover:text-crimson"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                {view === 'card' && pagedAthletes.map((a) => {
                   const age = ageOn(a.birth_date, roster.event.age_reference_date)
                   return (
                     <article
@@ -413,17 +586,26 @@ export default function DojoDashboardBody() {
                     </article>
                   )
                 })}
-                <div className="pt-3">
-                  <Pagination
-                    page={currentPage}
-                    totalPages={totalPages}
-                    onChange={goToPage}
-                    summary={tr(
-                      `Menampilkan ${pageStart + 1}–${pageStart + pagedAthletes.length} dari ${roster.athletes.length} atlet`,
-                      `Showing ${pageStart + 1}–${pageStart + pagedAthletes.length} of ${roster.athletes.length} athletes`,
-                    )}
-                  />
-                </div>
+                {filteredAthletes.length > 0 && (
+                  <div className="pt-3">
+                    <Pagination
+                      page={currentPage}
+                      totalPages={totalPages}
+                      onChange={goToPage}
+                      summary={
+                        isFiltered
+                          ? tr(
+                              `Menampilkan ${pageStart + 1}–${pageStart + pagedAthletes.length} dari ${filteredAthletes.length} atlet hasil filter (total ${roster.athletes.length})`,
+                              `Showing ${pageStart + 1}–${pageStart + pagedAthletes.length} of ${filteredAthletes.length} filtered athletes (${roster.athletes.length} total)`,
+                            )
+                          : tr(
+                              `Menampilkan ${pageStart + 1}–${pageStart + pagedAthletes.length} dari ${roster.athletes.length} atlet`,
+                              `Showing ${pageStart + 1}–${pageStart + pagedAthletes.length} of ${roster.athletes.length} athletes`,
+                            )
+                      }
+                    />
+                  </div>
+                )}
               </div>
             )}
 
