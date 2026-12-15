@@ -186,7 +186,7 @@ export default function DojoDashboardBody() {
     <>
       <section className="relative isolate overflow-hidden">
         <div aria-hidden className="absolute inset-0 -z-10">
-          <Image src="/images/samurai-dream-cup/poster-1.webp" alt="" fill sizes="100vw" quality={60} priority className="object-cover object-[center_30%] opacity-80" />
+          <Image src="/images/samurai-dream-cup/poster-1.jpg" alt="" fill sizes="100vw" priority className="object-cover object-[center_30%] opacity-80" />
           {/* Kiri gelap supaya nama dojo terbaca, kanan poster terlihat; bawah memudar ke latar halaman. */}
           <div className="absolute inset-0 bg-linear-to-r from-background via-background/75 to-background/10" />
           <div className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-background to-transparent" />
