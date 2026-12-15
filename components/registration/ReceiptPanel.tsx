@@ -197,9 +197,12 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
 
       <div className="rounded-lg border bg-card p-6">
         <h3 className="mb-1 text-xl font-bold uppercase">{tr('Bukti Transfer', 'Payment Receipts')}</h3>
-        <p className="mb-5 text-sm text-muted-foreground">
-          {tr('Boleh lebih dari satu file bila transfer dilakukan beberapa kali.', 'You may upload several files if you paid in multiple transfers.')}
-        </p>
+        <Notice className="mb-5 mt-3" title={tr('Bisa unggah lebih dari satu bukti', 'Multiple receipts allowed')}>
+          {tr(
+            'Apabila transfer dilakukan beberapa kali, unggah setiap bukti transfer satu per satu. Bukti yang sudah diunggah tidak akan tertimpa.',
+            'If you paid in several transfers, upload each receipt one at a time. Earlier receipts are kept.',
+          )}
+        </Notice>
 
         {receipts.length === 0 ? (
           <p className="mb-5 text-sm text-muted-foreground">{tr('Belum ada bukti transfer.', 'No receipts yet.')}</p>
