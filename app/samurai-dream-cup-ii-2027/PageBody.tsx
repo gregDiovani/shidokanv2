@@ -90,7 +90,8 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
         {/* Poster samar di belakang judul; memudar ke bawah (mask) supaya menyatu dengan latar halaman tanpa garis batas. */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden [mask-image:linear-gradient(to_bottom,black_45%,transparent)]"
+          // Mulai di bawah navbar (fixed, h-16 / lg:h-20) supaya bagian atas poster tidak tertutup.
+          className="pointer-events-none absolute inset-x-0 bottom-0 top-16 -z-10 overflow-hidden lg:top-20 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]"
         >
           <Image src="/images/samurai-dream-cup/poster-1.jpg" alt="" fill priority sizes="100vw" className="object-cover object-[center_35%] opacity-[0.18]" />
         </div>

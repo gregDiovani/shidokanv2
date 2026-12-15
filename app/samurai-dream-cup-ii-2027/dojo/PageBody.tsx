@@ -230,7 +230,8 @@ export default function DojoDashboardBody() {
   return (
     <>
       <section className="relative isolate overflow-hidden">
-        <div aria-hidden className="absolute inset-0 -z-10">
+        {/* Mulai di bawah navbar (fixed, h-16 / lg:h-20) supaya bagian atas poster tidak tertutup. */}
+        <div aria-hidden className="absolute inset-x-0 bottom-0 top-16 -z-10 lg:top-20">
           <Image src="/images/samurai-dream-cup/poster-1.jpg" alt="" fill sizes="100vw" priority className="object-cover object-[center_30%] opacity-80" />
           {/* Kiri gelap supaya nama dojo terbaca, kanan poster terlihat; bawah memudar ke latar halaman. */}
           <div className="absolute inset-0 bg-linear-to-r from-background via-background/75 to-background/10" />
