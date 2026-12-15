@@ -6,7 +6,7 @@ import { ArrowLeft, CalendarDays, Download, FileText } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import { api, API_BASE, EVENT_SLUG, errorMessage, type EventClass, type PublicEvent } from '@/lib/registration/api'
-import { ageRangeLabel, formatDate, formatDeadline, genderLabel } from '@/lib/registration/format'
+import { ageRangeLabel, formatDate, formatDeadline, genderLabel, lastMinuteOf } from '@/lib/registration/format'
 import { Btn, Eyebrow, LoadingScreen, Notice } from '@/components/registration/ui'
 import FeeTable from '@/components/registration/FeeTable'
 
@@ -83,8 +83,8 @@ export default function JuklakBody() {
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <DateCard label={tr('Hari pertandingan', 'Competition day')} value={formatDate(event.event_date, lang)} />
-            <DateCard label={tr('Pendaftaran ditutup', 'Registration closes')} value={formatDeadline(event.registration_end, lang)} />
-            <DateCard label={tr('Early Bird berakhir', 'Early Bird ends')} value={formatDeadline(event.early_bird_end, lang)} />
+            <DateCard label={tr('Pendaftaran ditutup', 'Registration closes')} value={formatDeadline(lastMinuteOf(event.registration_end), lang)} />
+            <DateCard label={tr('Early Bird berakhir', 'Early Bird ends')} value={formatDeadline(lastMinuteOf(event.early_bird_end), lang)} />
           </div>
         </div>
 

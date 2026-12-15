@@ -9,7 +9,7 @@ import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH } from '@/lib/registration/event-info'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
 import {
-  ageRangeLabel, formatDate, formatDeadline, genderLabel, periodLabel,
+  ageRangeLabel, formatDate, formatDeadline, genderLabel, lastMinuteOf, periodLabel,
 } from '@/lib/registration/format'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 import { useLoginCaptcha } from '@/components/registration/Turnstile'
@@ -104,8 +104,8 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {[
                 { icon: CalendarDays, label: tr('Dibuka', 'Opens'), value: formatDeadline(event.registration_start, lang) },
-                { icon: Clock, label: tr('Early Bird s.d.', 'Early Bird until'), value: formatDeadline(event.early_bird_end, lang) },
-                { icon: Trophy, label: tr('Ditutup', 'Closes'), value: formatDeadline(event.registration_end, lang) },
+                { icon: Clock, label: tr('Early Bird s.d.', 'Early Bird until'), value: formatDeadline(lastMinuteOf(event.early_bird_end), lang) },
+                { icon: Trophy, label: tr('Ditutup', 'Closes'), value: formatDeadline(lastMinuteOf(event.registration_end), lang) },
               ].map(({ icon: Icon, label, value }) => (
                 <div key={label} className="rounded-lg border bg-card p-5">
                   <Icon size={18} className="mb-3 text-crimson" />
