@@ -52,7 +52,9 @@ export default function TournamentHighlight() {
               src={poster.src}
               alt={slideAlt(poster.kind)}
               fill
-              sizes="(min-width: 1024px) 40vw, (min-width: 448px) 448px, 100vw"
+              // Lebar kolom poster sebenarnya: maks. ~500px di desktop, 448px (max-w-md) di layar kecil.
+              sizes="(min-width: 1024px) 500px, (min-width: 448px) 448px, 100vw"
+              quality={60}
               className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
           </a>
@@ -64,11 +66,10 @@ export default function TournamentHighlight() {
                   onClick={() => setPosterIndex(i)}
                   aria-label={kind === 'venue' ? tr('Foto arena', 'Arena photo') : `Poster ${i + 1}`}
                   aria-pressed={i === posterIndex}
-                  className={`relative aspect-[3/4] w-14 overflow-hidden rounded-sm border-2 transition ${
-                    i === posterIndex ? 'border-crimson' : 'border-transparent opacity-50 hover:opacity-100'
-                  }`}
+                  className={`relative aspect-[3/4] w-14 overflow-hidden rounded-sm border-2 transition ${i === posterIndex ? 'border-crimson' : 'border-transparent opacity-50 hover:opacity-100'
+                    }`}
                 >
-                  <Image src={src} alt="" fill sizes="56px" className="object-cover" />
+                  <Image src={src} alt="" fill sizes="56px" quality={60} className="object-cover" />
                 </button>
               ))}
             </div>
@@ -109,7 +110,7 @@ export default function TournamentHighlight() {
             {[
               { icon: CalendarDays, label: tr('Pertandingan', 'Competition'), value: TOURNAMENT.eventDate[lang], sub: tr('Pukul 10.00 WIB', '10:00 WIB') },
               { icon: MapPin, label: tr('Tempat', 'Venue'), value: TOURNAMENT.venue, sub: TOURNAMENT.venueAddress },
-              { icon: Scale, label: tr('Timbang & Technical Meeting', 'Weigh-in & Technical Meeting'), value: TOURNAMENT.weighIn[lang], sub: tr('Pelatih/manajer wajib hadir', 'Coach/manager attendance required') },
+              { icon: Scale, label: tr('Timbang & Technical Meeting', 'Weigh-in & Technical Meeting'), value: TOURNAMENT.weighIn[lang], sub: tr('', '') },
             ].map(({ icon: Icon, label, value, sub }) => (
               <div key={label} className="flex gap-4 rounded-lg border bg-background/60 p-5 backdrop-blur-sm">
                 <Icon size={20} className="mt-0.5 shrink-0 text-crimson" />
