@@ -149,6 +149,15 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
             <p className="font-display text-3xl font-bold tabular-nums text-crimson">{rupiah(totalFee)}</p>
             {totalFee > 0 && <CopyButton value={String(totalFee)} />}
           </div>
+          {canEdit && (
+            // Nominal transfer tidak dicatat sistem; pengecekan selisih tetap oleh pelatih dan panitia.
+            <Notice className="mt-4" title={tr('Perubahan setelah transfer', 'Changes after transfer')}>
+              {tr(
+                'Apabila ada penambahan atau perubahan atlet setelah transfer, mohon periksa kembali total biaya dan transfer selisihnya.',
+                'If athletes are added or changed after you transfer, please re-check the total and transfer the difference.',
+              )}
+            </Notice>
+          )}
         </div>
 
         <div className="border-t border-crimson/20 bg-crimson/5 p-6">
@@ -188,9 +197,12 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
 
       <div className="rounded-lg border bg-card p-6">
         <h3 className="mb-1 text-xl font-bold uppercase">{tr('Bukti Transfer', 'Payment Receipts')}</h3>
-        <p className="mb-5 text-sm text-muted-foreground">
-          {tr('Boleh lebih dari satu file bila transfer dilakukan beberapa kali.', 'You may upload several files if you paid in multiple transfers.')}
-        </p>
+        <Notice className="mb-5 mt-3" title={tr('Bisa unggah lebih dari satu bukti', 'Multiple receipts allowed')}>
+          {tr(
+            'Apabila transfer dilakukan beberapa kali, unggah setiap bukti transfer satu per satu. Bukti yang sudah diunggah tidak akan tertimpa.',
+            'If you paid in several transfers, upload each receipt one at a time. Earlier receipts are kept.',
+          )}
+        </Notice>
 
         {receipts.length === 0 ? (
           <p className="mb-5 text-sm text-muted-foreground">{tr('Belum ada bukti transfer.', 'No receipts yet.')}</p>

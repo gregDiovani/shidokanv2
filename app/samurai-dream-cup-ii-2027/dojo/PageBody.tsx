@@ -509,6 +509,10 @@ export default function DojoDashboardBody() {
           {tr('Hapus', 'Remove')} <strong className="text-foreground">{deleting?.full_name}</strong>{' '}
           {tr('dari pendaftaran? Tindakan ini tidak bisa dibatalkan.', 'from the registration? This cannot be undone.')}
         </p>
+        {/* Selalu tampil: ada/tidaknya bukti unggahan tidak menjamin status pembayaran (dicek panitia). */}
+        <Notice tone="warning" className="mb-6">
+          {tr('Biaya yang sudah ditransfer tidak dapat dikembalikan.', 'Fees already transferred are non-refundable.')}
+        </Notice>
         {deleteError && <Notice tone="error" className="mb-4">{deleteError}</Notice>}
         <div className="flex justify-end gap-3">
           <Btn variant="ghost" onClick={() => setDeleting(null)} disabled={busy}>{tr('Batal', 'Cancel')}</Btn>
