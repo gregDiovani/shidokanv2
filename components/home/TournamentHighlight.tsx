@@ -54,7 +54,6 @@ export default function TournamentHighlight() {
               fill
               // Lebar kolom poster sebenarnya: maks. ~500px di desktop, 448px (max-w-md) di layar kecil.
               sizes="(min-width: 1024px) 500px, (min-width: 448px) 448px, 100vw"
-              quality={60}
               className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
           </a>
@@ -69,7 +68,7 @@ export default function TournamentHighlight() {
                   className={`relative aspect-[3/4] w-14 overflow-hidden rounded-sm border-2 transition ${i === posterIndex ? 'border-crimson' : 'border-transparent opacity-50 hover:opacity-100'
                     }`}
                 >
-                  <Image src={src} alt="" fill sizes="56px" quality={60} className="object-cover" />
+                  <Image src={src} alt="" fill sizes="56px" className="object-cover" />
                 </button>
               ))}
             </div>
