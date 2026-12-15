@@ -160,6 +160,30 @@ Frontend memanggil backend lewat `http://localhost:3000/api/...`. Next.js meneru
 | `npx tsc --noEmit` | Cek error TypeScript tanpa build |
 | `npm run build` | Compile ke folder `dist/` (dipakai di server) |
 
+### Mencoba backup production di laptop
+
+Script [deploy/local/restore-local.ps1](../deploy/local/restore-local.ps1) mengambil dump terbaru dari VPS, lalu me-restore-nya ke database **terpisah** `shidokan_prodcopy` di container Docker lokal. Database `shidokan_dev` tidak tertimpa, dan server tidak disentuh.
+
+Jalankan dari root repo:
+
+```powershell
+# Ambil dump terbaru dari VPS (butuh akses SSH ke VPS)
+powershell -ExecutionPolicy Bypass -File .\deploy\local\restore-local.ps1 -Server user@ip-vps
+
+# Atau pakai file .dump yang sudah ada di laptop
+powershell -ExecutionPolicy Bypass -File .\deploy\local\restore-local.ps1 -DumpFile C:\temp\shidokan_prod_20261215-020000.dump
+```
+
+Setelah selesai, ganti `DATABASE_URL` di `backend\.env` ke `.../shidokan_prodcopy`, lalu `npm run dev`.
+
+- Kalau `shidokan_prodcopy` sudah ada, script meminta konfirmasi `YA` sebelum menghapus dan membuatnya ulang. Tambahkan `-Force` untuk melewati pertanyaan itu.
+- File dump yang diunduh otomatis dihapus dari laptop setelah restore. Tambahkan `-KeepDump` kalau ingin menyimpannya.
+- **Data ini berisi data pribadi** (nomor HP pelatih, data atlet, bukti transfer, kode akses dojo). Kembalikan `.env` ke `shidokan_dev` setelah selesai, dan hapus databasenya bila tidak dipakai lagi:
+  ```powershell
+  docker exec shidokan-pg psql -U shidokan -d postgres -c "DROP DATABASE shidokan_prodcopy WITH (FORCE)"
+  ```
+- Restore darurat ke production memakai script lain, yaitu `deploy/vps/restore-prod.sh` di VPS (lihat README root).
+
 ### Mengulang database dari nol
 
 Kalau data sudah berantakan dan ingin mulai bersih (khusus Docker):

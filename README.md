@@ -403,3 +403,53 @@ kubectl rollout restart deploy/shidokan-backend && kubectl rollout status deploy
 Rollback cepat: `kubectl rollout undo deploy/shidokan-backend` hanya berguna bila image lama masih bertag berbeda (script memberi tag per commit); cara paling aman adalah checkout commit sebelumnya lalu ulangi build + impor + restart. Migrasi bersifat aditif, jadi tidak perlu dibatalkan.
 
 **Hindari deploy backend di hari deadline** (sekitar 31 Des–1 Jan dan 15–16 Jan): merge ke `master` langsung memicu deploy otomatis dari CI.
+
+---
+
+## Backup & restore database
+
+Backup `shidokan_prod` dibuat otomatis setiap hari oleh CronJob `postgres-backup` di k3s. Filenya ada di `/srv/backups/postgres/shidokan_prod_YYYYMMDD-HHMMSS.dump` (format `pg_dump -Fc`), dan salinannya disimpan di Backblaze B2.
+
+Ada tiga script, masing-masing untuk keperluan berbeda:
+
+| Script | Kapan dipakai | Jalan di | Menyentuh production? |
+|---|---|---|---|
+| [deploy/vps/restore-test.sh](deploy/vps/restore-test.sh) | Rutin, untuk memastikan backup bisa di-restore | VPS | Tidak |
+| [deploy/local/restore-local.ps1](deploy/local/restore-local.ps1) | Mengecek isi backup atau mencari bug dengan data asli di laptop | Laptop Windows | Tidak |
+| [deploy/vps/restore-prod.sh](deploy/vps/restore-prod.sh) | **Darurat saja**: data production hilang atau rusak | VPS | **Ya** |
+
+### Uji backup di VPS
+
+```bash
+./deploy/vps/restore-test.sh                          # dump terbaru di /srv/backups/postgres
+./deploy/vps/restore-test.sh shidokan_prod --from-b2  # uji salinan di Backblaze B2
+```
+
+Script ini me-restore ke container Postgres sementara, menampilkan jumlah baris per tabel, lalu menghapus container tersebut.
+
+### Coba backup di laptop
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\local\restore-local.ps1 -Server user@ip-vps
+```
+
+Data masuk ke database terpisah `shidokan_prodcopy` di Docker lokal, jadi database dev tidak tertimpa. Panduan lengkapnya ada di [backend/README.md](backend/README.md#mencoba-backup-production-di-laptop).
+
+> ⚠️ Dump production berisi **data pribadi** (nomor HP pelatih, data atlet, bukti transfer, kode akses dojo, hash password panitia). Jangan dibagikan atau di-commit, dan hapus dari laptop setelah selesai. Script menghapus file dump otomatis, kecuali dijalankan dengan `-KeepDump`.
+
+### Restore darurat ke production
+
+```bash
+./deploy/vps/restore-prod.sh /srv/backups/postgres/shidokan_prod_YYYYMMDD-HHMMSS.dump
+```
+
+Script ini dirancang aman:
+
+1. File dump dicek dulu sebelum apa pun diubah.
+2. Kondisi production **saat ini** di-backup dulu.
+3. Restore masuk ke database **baru**, jadi production tetap melayani selama proses berjalan.
+4. Jumlah baris data lama dan baru ditampilkan, lalu harus dikonfirmasi dengan mengetik `YA`.
+5. Database ditukar, dan backend mati sekitar 30 detik.
+6. Database lama tidak dihapus, tapi disimpan sebagai `shidokan_prod_old_<waktu>`. Kalau hasilnya salah, perintah untuk mengembalikannya dicetak di akhir script.
+
+**Semua data yang masuk setelah waktu backup itu akan hilang dari database aktif**, misalnya atlet atau bukti transfer yang ditambahkan setelahnya. Pilih file dump yang paling baru, dan sebaiknya beri tahu pelatih bila ada data yang perlu diisi ulang.
