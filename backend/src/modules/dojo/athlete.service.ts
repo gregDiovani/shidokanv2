@@ -9,9 +9,30 @@ import {
   PRICING_TYPE, type PricingType,
 } from "../../lib/domain";
 
+/**
+ * Service roster atlet milik satu dojo (dipanggil dari dojo.route.ts):
+ * - POST   /athletes            -> create()
+ * - PATCH  /athletes/:id        -> update()
+ * - POST   /athletes/:id/quote  -> update(..., dryRun = true)  (pratinjau biaya, tidak menulis)
+ * - DELETE /athletes/:id        -> remove()
+ * - POST   /declarations        -> acceptDeclarations()
+ *
+ * Semua mutasi jalan di dalam satu transaksi dan selalu mengunci event + pendaftaran dojo
+ * lebih dulu, supaya dua request bersamaan dari dojo yang sama tidak saling timpa.
+ */
+
+/** Satu pilihan disiplin + kelas. Satu atlet boleh 1–3 disiplin, satu kelas per disiplin. */
 export interface CategoryInput { event_category_id: string; event_class_id: string }
+
+/** Tiga centang pernyataan pelatih; semuanya harus true. */
 export interface Declarations { documents: boolean; handbook: boolean; data_accuracy: boolean }
 
+/**
+ * Data atlet yang bisa diisi dojo.
+ * - birth_date: "YYYY-MM-DD"
+ * - gender: angka sesuai konstanta GENDER di lib/domain
+ * - tshirt_size: hanya disimpan kalau paket harganya termasuk kaos (includes_tshirt)
+ */
 export interface AthleteFields {
   full_name: string;
   birth_date: string;
@@ -22,18 +43,29 @@ export interface AthleteFields {
   categories: CategoryInput[];
 }
 
+/**
+ * Body untuk create.
+ * - id: UUID dibuat di sisi klien, sekaligus kunci idempoten (retry aman, tidak dobel).
+ * - confirmed_fee: biaya yang sudah dilihat user; kalau beda dengan harga sekarang -> 409 QUOTE_CHANGED.
+ */
 export interface CreateAthleteInput extends AthleteFields {
   id: string;
   declarations?: Declarations;
   confirmed_fee?: number;
 }
 
+/**
+ * Body untuk update/quote. Semua field atlet opsional: yang tidak dikirim memakai nilai lama.
+ * - version: versi atlet yang terakhir dimuat klien (optimistic lock); beda -> 409 STALE_VERSION.
+ * - confirmed_fee: wajib sama dengan new_fee dari quote kalau paket harga berubah.
+ */
 export interface UpdateAthleteInput extends Partial<AthleteFields> {
   version: number;
   declarations?: Declarations;
   confirmed_fee?: number;
 }
 
+/** Hasil lockEventAndDojo: data jadwal event + waktu server yang dibaca setelah lock. */
 interface LockedContext {
   event: {
     id: string; registration_start: Date; registration_end: Date; early_bird_end: Date; age_reference_date: string;
@@ -41,8 +73,13 @@ interface LockedContext {
   now: Date;
 }
 
+/** Satu baris event_pricing_packages: harga untuk kombinasi (tipe harga, jumlah disiplin). */
 interface PackageRow { id: string; pricing_type: PricingType; category_count: number; price: number; includes_tshirt: boolean }
 
+/**
+ * Pastikan ketiga pernyataan dicentang.
+ * Keluaran: tidak mengembalikan apa-apa kalau lolos; kalau tidak -> 400 DECLARATIONS_REQUIRED.
+ */
 export function assertDeclarations(d: Declarations | undefined) {
   // Ketiga pernyataan wajib true saat dojo mengunggah bukti transfer.
   if (!d || d.documents !== true || d.handbook !== true || d.data_accuracy !== true) {
@@ -50,7 +87,14 @@ export function assertDeclarations(d: Declarations | undefined) {
   }
 }
 
-/** Urutan lock konsisten: event dulu (share), lalu dojo registration (update). Waktu dibaca setelah lock. */
+/**
+ * Kunci event (FOR SHARE) lalu pendaftaran dojo (FOR UPDATE) di transaksi yang sedang jalan.
+ * Urutan lock selalu sama supaya tidak deadlock; waktu dibaca setelah lock supaya
+ * keputusan buka/tutup dan Early Bird memakai jam yang konsisten.
+ *
+ * Keluaran: { event, now }.
+ * Error: 404 kalau event tidak aktif/tidak ada, atau akses dojo dimatikan (access_enabled = false).
+ */
 async function lockEventAndDojo(deps: AppDeps, client: PoolClient, s: DojoSession): Promise<LockedContext> {
   const ev = await client.query(
     `SELECT id, registration_start, registration_end, early_bird_end, age_reference_date, is_active
@@ -68,6 +112,12 @@ async function lockEventAndDojo(deps: AppDeps, client: PoolClient, s: DojoSessio
   return { event, now };
 }
 
+/**
+ * Cek pendaftaran sedang dibuka dan tentukan tipe harga periode sekarang.
+ * Keluaran: PRICING_TYPE.EARLY_BIRD (sebelum early_bird_end) atau PRICING_TYPE.NORMAL.
+ * Error: 403 REGISTRATION_NOT_OPEN (belum mulai) / REGISTRATION_CLOSED (sudah lewat).
+ * Juga dipakai sebagai "penjaga" saja (hasilnya diabaikan) di remove() dan acceptDeclarations().
+ */
 function openPricingType(ctx: LockedContext): PricingType {
   const period = currentPeriod(ctx.event, ctx.now);
   if (!period.open) {
@@ -77,6 +127,15 @@ function openPricingType(ctx: LockedContext): PricingType {
   return period.pricingType;
 }
 
+/**
+ * Validasi pilihan disiplin/kelas atlet. Tidak mengembalikan apa-apa kalau lolos.
+ * Aturan:
+ * - jumlah 1–3 disiplin                       -> 400 INVALID_CATEGORY_COUNT
+ * - satu disiplin tidak boleh dua kali         -> 400 DUPLICATE_DISCIPLINE
+ * - kelas harus milik disiplin & event ini     -> 400 INVALID_CLASS
+ * - kelas aktif dan cocok usia + gender atlet  -> 400 CLASS_NOT_ELIGIBLE (detail: event_class_id, age)
+ * Usia dihitung pada age_reference_date event, bukan hari ini. Berat badan tidak dicek.
+ */
 async function validateCategories(
   client: PoolClient, eventId: string, fields: Pick<AthleteFields, "birth_date" | "gender" | "categories">,
   ageReferenceDate: string,
@@ -108,6 +167,11 @@ async function validateCategories(
   }
 }
 
+/**
+ * Ambil paket harga untuk (event, tipe harga, jumlah disiplin).
+ * Keluaran: PackageRow (id paket, harga, apakah termasuk kaos).
+ * Error: 500 PACKAGE_MISSING kalau admin belum mengisi paket untuk kombinasi itu.
+ */
 async function findPackage(client: PoolClient, eventId: string, type: PricingType, count: number): Promise<PackageRow> {
   const { rows } = await client.query<PackageRow>(
     `SELECT id, pricing_type, category_count, price, includes_tshirt
@@ -123,7 +187,11 @@ export function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLocaleUpperCase("id-ID");
 }
 
-/** Rapikan & validasi field dasar. Mengubah input di tempat (nama dinormalisasi). */
+/**
+ * Rapikan & validasi field dasar. Mengubah input di tempat (nama dinormalisasi).
+ * Hanya mengecek field yang dikirim, jadi aman untuk update parsial.
+ * Error: 400 INVALID_NAME (nama kosong) / INVALID_BIRTH_DATE (bukan YYYY-MM-DD yang valid).
+ */
 function validateBasicFields(f: Partial<AthleteFields>) {
   if (f.full_name !== undefined) {
     f.full_name = normalizeName(f.full_name);
@@ -134,6 +202,10 @@ function validateBasicFields(f: Partial<AthleteFields>) {
   }
 }
 
+/**
+ * Naikkan version pendaftaran dojo setiap roster berubah (tambah/ubah/hapus atlet),
+ * sebagai penanda bahwa isi roster sudah berubah (version ini ikut dikirim di data roster).
+ */
 async function bumpRegistration(client: PoolClient, s: DojoSession) {
   // Pernyataan pelatih dicatat saat unggah bukti transfer (PaymentService), bukan di mutasi roster.
   await client.query(`UPDATE dojo_registrations SET version = version + 1 WHERE id = $1`, [s.dojo_registration_id]);
@@ -144,6 +216,11 @@ interface LoadedAthlete {
   categories: { id: string; event_category_id: string; event_class_id: string }[];
 }
 
+/**
+ * Baca satu atlet lengkap: semua kolom tabel athletes + info paketnya
+ * (pricing_type, price, category_count, includes_tshirt) + daftar kategorinya.
+ * Keluaran: objek mentah dari DB, atau null kalau id tidak ada. Tidak memfilter per dojo.
+ */
 async function loadAthlete(client: PoolClient, id: string): Promise<LoadedAthlete | null> {
   const a = await client.query(
     `SELECT a.*, p.pricing_type, p.price, p.category_count, p.includes_tshirt
@@ -159,6 +236,17 @@ async function loadAthlete(client: PoolClient, id: string): Promise<LoadedAthlet
   return { ...a.rows[0], categories: c.rows as { id: string; event_category_id: string; event_class_id: string }[] };
 }
 
+/**
+ * Ubah hasil loadAthlete jadi bentuk yang dikirim ke klien (field `athlete` di response).
+ * Contoh keluaran:
+ * {
+ *   id, full_name, birth_date, gender, weight, kta_number, tshirt_size,
+ *   version,                 // kirim balik saat update/hapus
+ *   created_at, updated_at,
+ *   package: { id, pricing_type, category_count, fee, includes_tshirt },
+ *   categories: [{ id, event_category_id, event_class_id }]
+ * }
+ */
 function athleteView(a: any) {
   return {
     id: a.id,
@@ -187,6 +275,20 @@ function athleteView(a: any) {
 export class AthleteService {
   constructor(private deps: AppDeps) {}
 
+  /**
+   * Daftarkan atlet baru ke roster dojo.
+   * Alur: validasi field -> lock -> cek idempoten -> cek periode buka -> validasi kelas
+   *       -> cari paket harga periode sekarang -> cek confirmed_fee -> simpan atlet + kategori.
+   *
+   * Keluaran:
+   * - { replayed: false, athlete }  atlet baru tersimpan (route membalas 201)
+   * - { replayed: true,  athlete }  id sudah pernah dibuat dengan data yang sama; hasil lama
+   *                                 dikembalikan tanpa hitung ulang harga (route membalas 200)
+   * `athlete` berbentuk athleteView.
+   *
+   * Error: 409 IDEMPOTENCY_CONFLICT (id dipakai data lain), 409 QUOTE_CHANGED (detail.quote berisi
+   * new_fee), 403 pendaftaran tutup, 400 validasi, 404 event/dojo.
+   */
   async create(s: DojoSession, input: CreateAthleteInput) {
     validateBasicFields(input);
     return withTransaction(this.deps.pool, async (client) => {
@@ -232,6 +334,27 @@ export class AthleteService {
   /**
    * Hitung paket baru; dipakai untuk quote (dryRun) dan update.
    * Quote tidak menulis apa pun.
+   *
+   * Alur: lock -> cek atlet milik dojo ini & version cocok -> gabung input dengan data lama
+   *       -> validasi ulang semua kelas -> tentukan tipe harga (decidePricingType) -> cari paket.
+   * Aturan tipe harga: kalau ada disiplin BARU, seluruh paket ikut periode sekarang
+   * (bisa naik dari Early Bird ke Normal); kalau hanya ganti kelas/mengurangi, tipe lama dipertahankan.
+   *
+   * Objek `quote`:
+   * - previous_package_id, previous_fee : paket & harga sebelum perubahan
+   * - new_package_id, new_fee           : paket & harga setelah perubahan
+   * - difference                        : new_fee - previous_fee (bisa negatif)
+   * - pricing_type, category_count      : tipe harga & jumlah disiplin paket baru
+   * - package_changed                   : true kalau paket berganti -> butuh confirmed_fee
+   * - normal_reprice_warning            : true kalau turun dari Early Bird ke Normal (tampilkan peringatan)
+   *
+   * Keluaran:
+   * - dryRun = true  -> { quote }
+   * - dryRun = false -> { quote, athlete }  (athlete berbentuk athleteView, version sudah +1)
+   *
+   * Error: 404 atlet tidak ada / bukan milik dojo, 409 STALE_VERSION, 409 QUOTE_REQUIRED (paket berubah
+   * tapi confirmed_fee tidak dikirim), 409 QUOTE_CHANGED (confirmed_fee beda), 403 pendaftaran tutup, 400 validasi.
+   * Kedua 409 quote membawa detail.quote supaya klien bisa langsung minta konfirmasi user.
    */
   async update(s: DojoSession, athleteId: string, input: UpdateAthleteInput, dryRun = false) {
     validateBasicFields(input);
@@ -316,6 +439,12 @@ export class AthleteService {
     });
   }
 
+  /**
+   * Hapus atlet dari roster dojo (kategori ikut terhapus lewat relasi DB).
+   * Hanya boleh saat pendaftaran dibuka dan version cocok.
+   * Keluaran: { success: true }.
+   * Error: 404 atlet tidak ada / bukan milik dojo, 409 STALE_VERSION, 403 pendaftaran tutup.
+   */
   async remove(s: DojoSession, athleteId: string, version: number) {
     return withTransaction(this.deps.pool, async (client) => {
       const ctx = await lockEventAndDojo(this.deps, client, s);
@@ -334,7 +463,12 @@ export class AthleteService {
     });
   }
 
-  /** Catat persetujuan pernyataan pelatih (kotak tersendiri). Hanya saat pendaftaran dibuka. */
+  /**
+   * Catat persetujuan pernyataan pelatih (kotak tersendiri). Hanya saat pendaftaran dibuka.
+   * Menyimpan waktu server ke dojo_registrations.declarations_accepted_at (ditimpa kalau diulang).
+   * Keluaran: { accepted_at: "<ISO timestamp>" }.
+   * Error: 400 DECLARATIONS_REQUIRED, 403 pendaftaran tutup, 404 event/dojo.
+   */
   async acceptDeclarations(s: DojoSession, declarations: Declarations) {
     assertDeclarations(declarations);
     return withTransaction(this.deps.pool, async (client) => {
