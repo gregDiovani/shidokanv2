@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
@@ -85,9 +86,17 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
   return (
     <>
       {/* Header */}
-      <section className="mx-auto max-w-7xl px-4 pb-12 pt-40 sm:px-6 lg:px-8">
+      <section className="relative isolate">
+        {/* Poster samar di belakang judul; memudar ke bawah (mask) supaya menyatu dengan latar halaman tanpa garis batas. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden [mask-image:linear-gradient(to_bottom,black_45%,transparent)]"
+        >
+          <Image src="/images/samurai-dream-cup/poster-1.jpg" alt="" fill priority sizes="100vw" className="object-cover object-[center_35%] opacity-[0.18]" />
+        </div>
+      <div className="mx-auto max-w-7xl px-4 pb-12 pt-40 sm:px-6 lg:px-8">
         <Eyebrow>{tr('Pendaftaran Turnamen', 'Tournament Registration')}</Eyebrow>
-        <h1 className="mb-6 max-w-4xl text-balance font-display text-5xl font-bold uppercase leading-none tracking-tight sm:text-6xl md:text-7xl">
+        <h1 className="text-gold mb-6 max-w-4xl text-balance font-display text-5xl font-bold uppercase leading-none tracking-tight sm:text-6xl md:text-7xl">
           {event.name}
         </h1>
         <div className="flex flex-wrap items-center gap-3">
@@ -96,6 +105,7 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
             {tr('Hari pertandingan', 'Competition day')}: {formatDate(event.event_date, lang)}
           </span>
         </div>
+      </div>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-8">
