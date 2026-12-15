@@ -17,6 +17,8 @@ type Props = {
   eventDate: string
   /** Waktu server, bukan jam perangkat, supaya tahap tidak salah bila jam HP pelatih keliru. */
   serverTime: string
+  /** Mis. "mt-0" bila diletakkan di dalam container yang sudah mengatur jarak. */
+  className?: string
 }
 
 /** Tanggal saja (YYYY-MM-DD) dianggap mulai 00.00 WIB. */
@@ -26,7 +28,7 @@ const startOfDayWib = (d: string) => (d.length === 10 ? `${d}T00:00:00+07:00` : 
  * Garis waktu: Dibuka → Early Bird berakhir → Ditutup → Timbang & TM → Pertandingan,
  * dengan hitung mundur ke tenggat berikutnya dan penanda hari ini.
  */
-export default function DeadlineTimeline({ registrationStart, earlyBirdEnd, registrationEnd, weighInDate, eventDate, serverTime }: Props) {
+export default function DeadlineTimeline({ registrationStart, earlyBirdEnd, registrationEnd, weighInDate, eventDate, serverTime, className }: Props) {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
   const loc = lang === 'id' ? 'id-ID' : 'en-GB'
@@ -71,7 +73,12 @@ export default function DeadlineTimeline({ registrationStart, earlyBirdEnd, regi
   const inset = `${50 / nodes.length}%`
 
   return (
-    <div className="relative mt-6 overflow-hidden rounded-xl border border-white/10 bg-linear-to-br from-white/6 via-background/80 to-background/90 p-5 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur-md sm:p-6">
+    <div
+      className={cn(
+        'relative mt-6 overflow-hidden rounded-xl border border-white/10 bg-linear-to-br from-white/6 via-background/80 to-background/90 p-5 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur-md sm:p-6',
+        className,
+      )}
+    >
       {/* Aksen: garis tipis merah di atas dan cahaya samar di pojok. */}
       <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-crimson/70 to-transparent" />
       <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-56 rounded-full bg-crimson/15 blur-3xl" />
