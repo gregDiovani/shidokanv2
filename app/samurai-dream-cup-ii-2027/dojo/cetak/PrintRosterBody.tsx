@@ -7,7 +7,7 @@ import { ArrowLeft, Printer } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { REGISTRATION_PATH, TOURNAMENT } from '@/lib/registration/event-info'
 import { api, errorMessage, setCsrfToken, type Roster, type SessionInfo } from '@/lib/registration/api'
-import { ageOn, formatDate, formatDeadline, genderLabel, pricingTypeLabel, rupiah, weightLabel } from '@/lib/registration/format'
+import { ageOn, formatDate, formatDeadline, genderLabel, weightLabel } from '@/lib/registration/format'
 import { Btn, LoadingScreen, Notice } from '@/components/registration/ui'
 
 /** Nilai kontak yang belum diisi tersimpan sebagai "-"; jangan dicetak. */
@@ -19,7 +19,6 @@ export default function PrintRosterBody() {
   const router = useRouter()
   const [roster, setRoster] = useState<Roster | null>(null)
   const [error, setError] = useState('')
-  const [printedAt, setPrintedAt] = useState('')
 
   useEffect(() => {
     ;(async () => {
@@ -32,7 +31,6 @@ export default function PrintRosterBody() {
       }
       try {
         setRoster(await api<Roster>('/dojo/dashboard'))
-        setPrintedAt(new Date().toISOString())
       } catch (err) {
         setError(errorMessage(err))
       }
@@ -40,8 +38,15 @@ export default function PrintRosterBody() {
   }, [router])
 
   // Judul dokumen dipakai browser sebagai nama file saat "Simpan sebagai PDF".
+  // Diberi tanggal & jam (WIB) supaya PDF lama dan baru tidak tertukar setelah ada perubahan data.
   useEffect(() => {
-    if (roster) document.title = `Daftar Peserta - ${roster.dojo.name} - ${roster.event.name}`
+    if (!roster) return
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', {
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta',
+      }).formatToParts(new Date(roster.event.server_time)).map((x) => [x.type, x.value]),
+    )
+    document.title = `Daftar Peserta - ${roster.dojo.name} - ${p.year}-${p.month}-${p.day} ${p.hour}.${p.minute}`
   }, [roster])
 
   if (error) {
@@ -60,6 +65,9 @@ export default function PrintRosterBody() {
     filled(roster.dojo.phone) && roster.dojo.phone,
     filled(roster.dojo.city) && roster.dojo.city,
   ].filter(Boolean).join(' · ')
+  // Waktu server saat data diambil: inilah "data per" yang sebenarnya, bukan jam laptop pelatih.
+  const dataAt = formatDeadline(roster.event.server_time, lang)
+  const isOpen = roster.event.period.open
 
   return (
     <div className="min-h-screen px-4 py-8 print:p-0">
@@ -91,8 +99,18 @@ export default function PrintRosterBody() {
             {contact && <p className="text-neutral-600">{contact}</p>}
           </div>
           <div className="shrink-0 text-right text-[11px] text-neutral-600">
-            <p>{tr('Kode dojo', 'Dojo code')}: <span className="font-semibold text-black">{roster.dojo.dojo_code}</span></p>
-            {printedAt && <p>{tr('Dicetak', 'Printed')}: {formatDeadline(printedAt, lang)}</p>}
+            {/* Status jelas di kertas: selama pendaftaran buka, daftar ini bisa berubah. */}
+            <p
+              className={
+                isOpen
+                  ? 'inline-block border border-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-black'
+                  : 'inline-block bg-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white'
+              }
+            >
+              {isOpen ? tr('Sementara', 'Provisional') : 'Final'}
+            </p>
+            <p className="mt-1.5">{tr('Kode dojo', 'Dojo code')}: <span className="font-semibold text-black">{roster.dojo.dojo_code}</span></p>
+            <p>{tr('Data per', 'Data as of')}: <span className="font-semibold text-black">{dataAt}</span></p>
           </div>
         </header>
 
@@ -116,14 +134,13 @@ export default function PrintRosterBody() {
               <th className="py-2 pr-2 text-right font-semibold">{tr('Usia', 'Age')}</th>
               <th className="py-2 pr-2 text-right font-semibold">{tr('Berat', 'Weight')}</th>
               <th className="py-2 pr-2 font-semibold">{tr('Kaos', 'Shirt')}</th>
-              <th className="py-2 pr-2 font-semibold">{tr('Disiplin & kelas', 'Discipline & class')}</th>
-              <th className="py-2 text-right font-semibold">{tr('Biaya', 'Fee')}</th>
+              <th className="py-2 font-semibold">{tr('Disiplin & kelas', 'Discipline & class')}</th>
             </tr>
           </thead>
           <tbody>
             {athletes.length === 0 && (
               <tr>
-                <td colSpan={8} className="py-6 text-center text-neutral-500">{tr('Belum ada atlet terdaftar.', 'No athletes registered yet.')}</td>
+                <td colSpan={7} className="py-6 text-center text-neutral-500">{tr('Belum ada atlet terdaftar.', 'No athletes registered yet.')}</td>
               </tr>
             )}
             {athletes.map((a, i) => {
@@ -137,14 +154,10 @@ export default function PrintRosterBody() {
                   <td className="py-2 pr-2 text-right tabular-nums">{age ?? '—'}</td>
                   <td className="py-2 pr-2 text-right tabular-nums">{a.weight} kg</td>
                   <td className="py-2 pr-2">{a.tshirt_size ?? '—'}</td>
-                  <td className="py-2 pr-2">
+                  <td className="py-2">
                     {a.categories.map((c) => (
                       <div key={c.id}>{c.category_name} {weightLabel(c.class_name)}</div>
                     ))}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {rupiah(a.package.fee)}
-                    <div className="text-[10px] text-neutral-500">{pricingTypeLabel(a.package.pricing_type, lang)}</div>
                   </td>
                 </tr>
               )
@@ -152,33 +165,28 @@ export default function PrintRosterBody() {
           </tbody>
         </table>
 
-        <div className="mt-6 flex break-inside-avoid justify-end">
-          <table className="w-full max-w-[90mm] text-[11px]">
-            <tbody>
-              {roster.totals.by_tier.map((t) => (
-                <tr key={`${t.pricing_type}-${t.category_count}`}>
-                  <td className="py-0.5 pr-4 text-neutral-600">
-                    {pricingTypeLabel(t.pricing_type, lang)} · {t.category_count} {tr('disiplin', 'disc.')} × {t.athletes} {tr('atlet', 'athl.')}
-                  </td>
-                  <td className="py-0.5 text-right tabular-nums">{rupiah(t.price * t.athletes)}</td>
-                </tr>
-              ))}
-              <tr className="border-t border-black font-semibold">
-                <td className="pt-1.5 pr-4">{tr('Total', 'Total')} · {roster.totals.athletes} {tr('atlet', 'athletes')}</td>
-                <td className="pt-1.5 text-right tabular-nums">{rupiah(roster.totals.registration_fee)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {/* Dokumen ini hanya daftar peserta; biaya sengaja tidak dicetak (ada di dashboard). */}
+        <p className="mt-4 text-right text-[11px] font-semibold">
+          {tr('Jumlah peserta', 'Participants')}: {roster.totals.athletes} {tr('atlet', 'athletes')}
+        </p>
 
         <section className="mt-8 break-inside-avoid border-t border-neutral-300 pt-3 text-[10px] text-neutral-600">
           <p className="font-semibold uppercase tracking-wider text-neutral-500">{tr('Catatan', 'Notes')}</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            <li>
+              {isOpen
+                ? tr(
+                    `Data per ${dataAt}. Pendaftaran masih dibuka, sehingga daftar ini dapat berubah. Untuk data terbaru, cetak ulang dari dashboard.`,
+                    `Data as of ${dataAt}. Registration is still open, so this list may change. Print again from the dashboard for the latest data.`,
+                  )
+                : tr(
+                    `Data per ${dataAt}, setelah pendaftaran ditutup.`,
+                    `Data as of ${dataAt}, after registration closed.`,
+                  )}
+            </li>
             <li>{tr(`Usia dihitung per ${formatDate(roster.event.age_reference_date, lang)}.`, `Age as of ${formatDate(roster.event.age_reference_date, lang)}.`)}</li>
             <li>{tr('Kelas berat final mengikuti hasil timbang resmi.', 'The final weight class follows the official weigh-in.')}</li>
-            <li>{tr('Dokumen asli atlet dibawa saat registrasi ulang.', 'Bring the athletes’ original documents to re-registration.')}</li>
-            <li>{tr('Dokumen ini adalah daftar peserta dan bukan bukti pembayaran.', 'This document is a participant list, not proof of payment.')}</li>
-          </ul>
+            <li>{tr('Dokumen asli atlet dibawa saat registrasi ulang.', 'Bring the athletes’ original documents to re-registration.')}</li>          </ul>
         </section>
       </article>
     </div>

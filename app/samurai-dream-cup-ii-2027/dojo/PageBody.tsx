@@ -263,15 +263,6 @@ export default function DojoDashboardBody() {
               <span className={cn('size-1.5 rounded-full', isOpen ? 'animate-pulse bg-white' : 'bg-muted-foreground')} />
               {period.text}
             </span>
-            {event.handbook && (
-              <a
-                href={`${API_BASE}/events/${roster.event.slug}/handbook`}
-                download="Technical Handbook Samurai Dream Cup II 2027.pdf"
-                className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-background/70 px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-wider text-foreground backdrop-blur-sm transition-colors hover:border-crimson/50 hover:text-crimson"
-              >
-                <Download size={14} /> {tr('Unduh Juklak (PDF)', 'Download Handbook (PDF)')}
-              </a>
-            )}
             <Btn variant="ghost" size="sm" onClick={logout} className="bg-background/70 backdrop-blur-sm"><LogOut size={14} /> {tr('Keluar', 'Sign out')}</Btn>
           </div>
         </div>
