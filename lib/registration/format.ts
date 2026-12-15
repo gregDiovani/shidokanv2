@@ -2,7 +2,6 @@ import type { EventClass, Gender, Period, PricingPackage, PricingType } from './
 import type { Lang } from '@/lib/i18n'
 
 export const PRICING_TYPE = { EARLY_BIRD: 1, NORMAL: 2 } as const
-export const TSHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'] as const
 export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024
 export const RECEIPT_ACCEPT = 'application/pdf,image/jpeg,image/png'
 

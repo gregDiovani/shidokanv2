@@ -155,7 +155,7 @@ function DojoDetail() {
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {genderLabel(a.gender, lang)} · {ageOn(a.birth_date, roster.event.age_reference_date)} {tr('th', 'yrs')}<br />
-                        <span className="text-xs">{formatDate(a.birth_date, lang)} · {a.weight} kg{a.tshirt_size && ` · ${tr('Kaos', 'Shirt')} ${a.tshirt_size}`}</span>
+                        <span className="text-xs">{formatDate(a.birth_date, lang)} · {a.weight} kg</span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1.5">

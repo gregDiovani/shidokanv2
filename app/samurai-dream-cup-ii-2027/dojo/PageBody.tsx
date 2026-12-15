@@ -496,7 +496,6 @@ export default function DojoDashboardBody() {
                         genderLabel(a.gender, lang),
                         age != null ? `${age} ${tr('th', 'yrs')}` : null,
                         `${a.weight} kg`,
-                        a.tshirt_size ? `${tr('Kaos', 'Shirt')} ${a.tshirt_size}` : null,
                       ].filter(Boolean).join(' · ')
                       return (
                         <li key={a.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/3 sm:px-5">
@@ -561,7 +560,6 @@ export default function DojoDashboardBody() {
                               genderLabel(a.gender, lang),
                               age != null ? `${age} ${tr('tahun', 'yrs')}` : null,
                               `${a.weight} kg`,
-                              a.tshirt_size ? `${tr('Kaos', 'Shirt')} ${a.tshirt_size}` : null,
                             ]
                               .filter(Boolean)
                               .map((item, i) => (

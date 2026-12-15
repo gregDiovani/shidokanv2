@@ -92,8 +92,8 @@ export default function FeeTable({
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        {tr('Harga Early Bird termasuk kaos turnamen; harga Normal tidak termasuk kaos.',
-          'Early Bird pricing includes the tournament T-shirt; Normal pricing does not.')}
+        {tr('Harga Early Bird termasuk tas lipat Shidokan; harga Normal tidak termasuk tas lipat.',
+          'Early Bird pricing includes a Shidokan foldable bag; Normal pricing does not.')}
       </p>
     </div>
   )
