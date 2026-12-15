@@ -13,6 +13,8 @@ export const TOURNAMENT = {
   venue: 'Trans Icon Mall Surabaya',
   venueAddress: 'Jl. Ahmad Yani No. 260, Siwalankerto, Wonocolo, Surabaya',
   weighIn: { id: 'Sabtu, 23 Januari 2027', en: 'Saturday, 23 January 2027' },
+  // Tanggal yang sama dengan weighIn, untuk dihitung di garis waktu dashboard. Belum ada di database.
+  weighInDate: '2027-01-23',
   disciplines: ['Kumite', 'Kata', 'Kickboxing'],
   // Poster resmi panitia (JPG asli 1200x1600, rasio 3:4). Jangan dikompres ulang: Next sudah mengubahnya ke WebP
   // sesuai ukuran layar, dan kompresi ganda membuat detail poster pecah.

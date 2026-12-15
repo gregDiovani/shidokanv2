@@ -9,7 +9,8 @@ import type { ReactNode } from 'react'
 export default function TournamentLayout({ children }: { children: ReactNode }) {
   return (
     <div className="relative isolate min-h-screen">
-      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-[#0A0A0A]">
+      {/* Tidak ikut tercetak: halaman cetak daftar peserta harus putih bersih. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-[#0A0A0A] print:hidden">
         <Image
           src="/images/samurai-dream-cup/background.webp"
           alt=""

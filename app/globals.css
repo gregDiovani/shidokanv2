@@ -72,6 +72,21 @@
   opacity: 0.035;
 }
 
+/* Cetak (daftar peserta dojo): kertas putih A4, tanpa tekstur dan latar gelap situs. */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  .grain::after {
+    display: none;
+  }
+}
+
 /* Red accent line utility */
 .red-line {
   width: 3rem;
