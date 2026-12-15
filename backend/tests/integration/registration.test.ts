@@ -66,6 +66,19 @@ describe("event publik", () => {
     expect(JSON.stringify(body)).not.toContain(h.dojo1.code);
     expect(body.period).toEqual({ open: true, pricingType: 1 });
   });
+
+  it("stats: boleh di-cache publik; di bawah ambang tidak membocorkan angka", async () => {
+    const res = await h.app.inject({ method: "GET", url: "/events/samurai-dream-cup-ii-2027/stats" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("public, max-age=60");
+    const body = res.json();
+    expect(body.visible).toBe(false);
+    expect(body).not.toHaveProperty("athlete_count");
+    expect(body).not.toHaveProperty("dojos");
+
+    const missing = await h.app.inject({ method: "GET", url: "/events/tidak-ada/stats" });
+    expect(missing.statusCode).toBe(404);
+  });
 });
 
 describe("pendaftaran atlet", () => {

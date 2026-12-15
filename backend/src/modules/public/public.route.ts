@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { AppDeps } from "../../types";
 import { notFound } from "../../lib/errors";
 import { currentPeriod } from "../../lib/domain";
+import { summarizeStats, type DisciplineCount, type DojoCount, type EventStats } from "./stats";
 
 export default async function publicRoutes(app: FastifyInstance, opts: { deps: AppDeps }) {
   const { deps } = opts;
@@ -58,6 +59,51 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
       dojos: dojos.rows,
       handbook: handbook.rows[0] ? { updated_at: handbook.rows[0].updated_at } : null,
     };
+  });
+
+  // Ringkasan peserta terdaftar (jumlah dojo, atlet, per disiplin, per dojo). Publik, tanpa nama atlet.
+  // Di-cache 60 detik per instance supaya halaman beranda yang ramai tidak menghitung ulang di database
+  // setiap kunjungan. Cache per instance aplikasi (bukan global) supaya tiap test mendapat data segar.
+  const statsCache = new Map<string, { at: number; body: EventStats }>();
+  const STATS_TTL_MS = 60_000;
+  app.get("/:slug/stats", {
+    schema: { params: { type: "object", required: ["slug"], properties: { slug: { type: "string", maxLength: 150 } } } },
+  }, async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    reply.header("Cache-Control", "public, max-age=60");
+    const hit = statsCache.get(slug);
+    if (hit && Date.now() - hit.at < STATS_TTL_MS) return hit.body;
+
+    const ev = await deps.pool.query(`SELECT id FROM events WHERE slug = $1 AND is_active`, [slug]);
+    const eventId = ev.rows[0]?.id;
+    // Event tidak ada tidak di-cache, jadi slug acak tidak bisa memenuhi memori.
+    if (!eventId) throw notFound("Event tidak ditemukan");
+
+    const [dojos, disciplines] = await Promise.all([
+      deps.pool.query<DojoCount>(
+        `SELECT d.name, d.city, count(a.id)::int AS athletes
+           FROM athletes a
+           JOIN dojo_registrations dr ON dr.id = a.dojo_registration_id
+           JOIN dojos d ON d.id = dr.dojo_id
+          WHERE a.event_id = $1
+          GROUP BY d.id, d.name, d.city
+          ORDER BY athletes DESC, d.name`,
+        [eventId],
+      ),
+      // Satu atlet bisa ikut beberapa disiplin, jadi total per disiplin bisa melebihi jumlah atlet.
+      deps.pool.query<DisciplineCount>(
+        `SELECT c.code, c.name, count(DISTINCT ac.athlete_id)::int AS athletes
+           FROM event_categories c
+           LEFT JOIN athlete_categories ac ON ac.event_category_id = c.id
+          WHERE c.event_id = $1 AND c.is_active
+          GROUP BY c.id, c.code, c.name
+          ORDER BY c.code`,
+        [eventId],
+      ),
+    ]);
+    const body = summarizeStats(dojos.rows, disciplines.rows, await deps.clock.now());
+    statsCache.set(slug, { at: Date.now(), body });
+    return body;
   });
 
   // Unduh/preview Technical Handbook (PDF) event. Publik.

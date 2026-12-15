@@ -13,6 +13,7 @@ import {
   ageRangeLabel, formatDate, genderLabel, periodLabel,
 } from '@/lib/registration/format'
 import DeadlineTimeline from '@/components/registration/DeadlineTimeline'
+import RegisteredStats from '@/components/registration/RegisteredStats'
 import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 import { useLoginCaptcha } from '@/components/registration/Turnstile'
 
@@ -123,6 +124,9 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
               eventDate={event.event_date}
               serverTime={event.server_time}
             />
+
+            {/* Tidak dirender sampai minimal 5 dojo atau 30 atlet terdaftar (diputuskan backend). */}
+            <RegisteredStats />
 
             {/* Kelas */}
             <div>
