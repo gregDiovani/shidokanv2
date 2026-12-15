@@ -6,6 +6,8 @@ const nextConfig = {
   },
   images: {
     formats: ['image/webp'],
+    // Next 16 hanya menerima kualitas yang terdaftar; 60 dipakai poster kejuaraan (gambar detail, cukup tajam).
+    qualities: [60, 75],
   },
   allowedDevOrigins: ['172.16.0.2'],
   async headers() {
