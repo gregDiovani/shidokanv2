@@ -193,9 +193,16 @@ describe("bukti transfer & pernyataan", () => {
     const reg = h.dojo1.registrationId;
     const id = randomUUID();
     const up = uploadBody({ id });
-    expect((await a.inject("POST", "/dojo/payments", up.payload, up.headers)).statusCode).toBe(201);
+    const posted = await a.inject("POST", "/dojo/payments", up.payload, up.headers);
+    expect(posted.statusCode).toBe(201);
+    // Nama tampilan (respons upload + daftar) sama dengan nama unduhan, bukan nama asli "bukti.pdf".
+    const shown = posted.json().receipt.file_name;
+    expect(shown).toMatch(/^bukti_transfer_Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf$/);
+    expect((await a.inject("GET", "/dojo/dashboard")).json().receipts.find((r: any) => r.id === id)?.file_name).toBe(shown);
     const own = await a.inject("GET", `/dojo/payments/${id}/content`);
-    expect(own.headers["content-disposition"]).toMatch(/filename="Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf"/);
+    expect(own.headers["content-disposition"]).toContain(`filename="${shown}"`);
+    // Nama asli tetap tersimpan di DB sebagai jejak.
+    expect((await h.pool.query(`SELECT file_name FROM payments WHERE id = $1`, [id])).rows[0].file_name).toBe("bukti.pdf");
 
     expect((await a.inject("DELETE", `/dojo/payments/${id}`)).statusCode).toBe(200);
     // Klik ganda tetap sukses dan waktu hapus pertama tidak bergeser.
@@ -218,7 +225,7 @@ describe("bukti transfer & pernyataan", () => {
     const dl = await admin.inject("GET", `/admin/payments/${id}/content`);
     expect(dl.statusCode).toBe(200);
     // Nama unduhan dari nama dojo + waktu upload, bukan nama file asli ("bukti.pdf").
-    expect(dl.headers["content-disposition"]).toMatch(/filename="Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf"/);
+    expect(dl.headers["content-disposition"]).toMatch(/filename="bukti_transfer_Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf"/);
     const live = await count(
       `SELECT count(*) AS n FROM payments WHERE dojo_registration_id = $1 AND deleted_at IS NULL`, [reg],
     );

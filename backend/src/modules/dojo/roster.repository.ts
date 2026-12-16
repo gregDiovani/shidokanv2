@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { currentPeriod } from "../../lib/domain";
+import { currentPeriod, receiptFileName } from "../../lib/domain";
 
 type Db = Pool | PoolClient;
 
@@ -125,7 +125,8 @@ export async function loadRoster(
       declarations_accepted_at: r.declarations_accepted_at,
     },
     athletes: athleteViews,
-    receipts: receipts.rows,
+    // Nama tampilan seragam dengan nama unduhan; nama asli upload tidak dikirim ke klien.
+    receipts: receipts.rows.map((p) => ({ ...p, file_name: receiptFileName(r.dojo_name, p.created_at, p.mime_type) })),
     totals: {
       athletes: athleteViews.length,
       disciplines: totalDisciplines,
