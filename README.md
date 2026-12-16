@@ -251,6 +251,38 @@ location / {
 
 Batas `client_max_body_size` harus lebih besar dari file terbesar yang diunggah, yaitu PDF Technical Handbook (backend menerima sampai 20 MB). Kalau terlalu kecil, Nginx menolak upload dengan error 413 sebelum request sampai ke backend. Batas per jenis file tetap dijaga backend: bukti transfer 5 MB, body JSON 64 KB.
 
+#### Gzip dan batas request di Nginx
+
+Backend sudah membatasi request per IP per menit (semua 300, tulis 60, upload 10; lihat `backend/src/lib/rate-limit.ts`). Batas di Nginx adalah lapisan pertama: banjir request ditolak sebelum sampai ke Node. Angkanya sengaja lebih longgar dari backend supaya hanya menahan banjir, bukan pemakaian normal. Gzip membuat JSON dashboard 5–10 kali lebih kecil saat dikirim (terasa di internet HP).
+
+Buat `/etc/nginx/conf.d/shidokan-limit.conf` (file di `conf.d/` otomatis masuk blok `http`):
+
+```nginx
+# 10 request/detik per IP, sesaat boleh 40 lebih (buka dashboard memanggil beberapa endpoint sekaligus).
+limit_req_zone $binary_remote_addr zone=shidokan_api:10m rate=10r/s;
+limit_req_status 429;
+
+# Cek dulu `grep -n gzip /etc/nginx/nginx.conf`: kalau sudah ada `gzip on;`, hapus baris gzip on di bawah
+# (directive ganda membuat nginx -t gagal). Gambar dan PDF tidak dikompres karena sudah terkompresi.
+gzip on;
+gzip_vary on;
+gzip_proxied any;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types application/json application/javascript text/css text/plain image/svg+xml;
+```
+
+Lalu tambahkan satu baris di `location /api/`:
+
+```nginx
+location /api/ {
+    limit_req zone=shidokan_api burst=40 nodelay;
+    # ... baris proxy_pass dan lainnya tetap
+}
+```
+
+Terapkan: `nginx -t && systemctl reload nginx`. Kalau situs di belakang proxy Cloudflare (awan oranye), `$binary_remote_addr` berisi IP Cloudflare, bukan pengunjung: pasang dulu `real_ip_header CF-Connecting-IP` dengan daftar IP Cloudflare, atau semua pengunjung akan berbagi satu batas.
+
 Kenapa lewat Nginx, bukan lewat proxy Next.js:
 
 - **Rate limit login.** Hanya login **gagal** yang dihitung (per IP dan per akun, jendela 15 menit): setelah 3 kali salah wajib captcha (Cloudflare Turnstile), setelah 10 kali salah pada satu akun (atau 30 dari satu IP) ditolak 15 menit. Backend memakai IP asli pengunjung dari `X-Forwarded-For` yang **ditimpa** Nginx (`$remote_addr`), dan hanya mempercayainya dari alamat di `TRUST_PROXY`. Kalau semua request lewat Next.js atau `TRUST_PROXY` salah, semua pengunjung terlihat sebagai satu IP dan saling memblokir. Cek di log: `remoteAddress` harus berisi IP pengunjung yang berbeda-beda.

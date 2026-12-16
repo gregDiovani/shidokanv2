@@ -10,6 +10,7 @@ import { AppError } from "./lib/errors";
 import { databaseClock, type Clock } from "./lib/clock";
 import { LoginRateLimiter, SessionStore } from "./lib/session";
 import { turnstileVerifier, type CaptchaVerifier } from "./lib/captcha";
+import { DEFAULT_REQUEST_LIMITS, requestRateLimit, type RequestLimits } from "./lib/rate-limit";
 import { originCheck } from "./modules/auth/auth.guard";
 import authRoutes from "./modules/auth/auth.route";
 import publicRoutes from "./modules/public/public.route";
@@ -24,6 +25,8 @@ export interface BuildOptions {
   testHooks?: TestHooks;
   /** Khusus test: pengganti Turnstile tanpa jaringan. */
   captcha?: CaptchaVerifier | null;
+  /** Batas request per IP; null = nonaktif (test yang mengirim ratusan request dari satu IP). */
+  requestLimits?: RequestLimits | null;
   logger?: boolean;
 }
 
@@ -31,7 +34,7 @@ export interface BuildOptions {
 const UNAVAILABLE_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "57P01", "57P02", "57P03", "08000", "08001", "08003", "08006"]);
 
 export async function buildApp(opts: BuildOptions) {
-  if (opts.env.APP_ENV === "production" && (opts.clock || opts.testHooks || opts.captcha !== undefined)) {
+  if (opts.env.APP_ENV === "production" && (opts.clock || opts.testHooks || opts.captcha !== undefined || opts.requestLimits !== undefined)) {
     // Override jam dan fault injection tidak boleh ikut ke production.
     throw new Error("clock/testHooks override tidak diizinkan di production");
   }
@@ -66,6 +69,9 @@ export async function buildApp(opts: BuildOptions) {
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(multipart, { limits: { fileSize: opts.env.RECEIPT_MAX_BYTES, files: 1 } });
 
+  // Rate limit dulu: spam ditolak sebelum menyentuh sesi atau database.
+  const limits = opts.requestLimits === undefined ? DEFAULT_REQUEST_LIMITS : opts.requestLimits;
+  if (limits) app.addHook("onRequest", requestRateLimit(opts.redis, limits));
   app.addHook("onRequest", originCheck(deps));
   // Default: tidak di-cache (respons terautentikasi & file privat). Route publik yang aman di-cache
   // (mis. handbook PDF) menetapkan Cache-Control sendiri dan tidak ditimpa di sini.
