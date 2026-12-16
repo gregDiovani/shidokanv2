@@ -3,7 +3,7 @@ import { withTransaction } from "../../config/db";
 import type { AppDeps } from "../../types";
 import type { DojoSession } from "../../lib/session";
 import { AppError, conflict, notFound } from "../../lib/errors";
-import { currentPeriod, receiptDownloadName } from "../../lib/domain";
+import { currentPeriod, receiptFileName } from "../../lib/domain";
 
 export interface ReceiptUpload { id: string; fileName: string; mime: string; data: Buffer }
 
@@ -12,7 +12,7 @@ export function sendReceipt(
   reply: FastifyReply,
   row: { dojo_name: string; created_at: Date; mime_type: string; file_data: Buffer },
 ) {
-  const name = receiptDownloadName(row.dojo_name, row.created_at, row.mime_type);
+  const name = receiptFileName(row.dojo_name, row.created_at, row.mime_type);
   return reply
     .header("Content-Type", row.mime_type)
     .header("Content-Disposition", `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
@@ -46,6 +46,12 @@ export class PaymentService {
   async upload(s: DojoSession, file: ReceiptUpload) {
     return withTransaction(this.deps.pool, async (client) => {
       await this.lockOpen(client, s);
+      // Nama dojo untuk nama tampilan bukti di respons (sama dengan yang dipakai daftar dan unduhan).
+      const dojo = await client.query(
+        `SELECT d.name FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id WHERE dr.id = $1`,
+        [s.dojo_registration_id],
+      );
+      const named = (p: { mime_type: string; created_at: Date }) => receiptFileName(dojo.rows[0].name, p.created_at, p.mime_type);
       // Retry upload dengan UUID yang sama dan isi identik mengembalikan hasil lama.
       const existing = await client.query(
         `SELECT id, dojo_registration_id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at,
@@ -58,7 +64,7 @@ export class PaymentService {
         if (e.dojo_registration_id !== s.dojo_registration_id || !e.same_content) {
           throw conflict("IDEMPOTENCY_CONFLICT", "ID upload sudah dipakai untuk file lain");
         }
-        return { replayed: true, receipt: { id: e.id, file_name: e.file_name, mime_type: e.mime_type, size_bytes: e.size_bytes, created_at: e.created_at } };
+        return { replayed: true, receipt: { id: e.id, file_name: named(e), mime_type: e.mime_type, size_bytes: e.size_bytes, created_at: e.created_at } };
       }
       const { rows } = await client.query(
         `INSERT INTO payments (id, dojo_registration_id, file_name, file_data, mime_type)
@@ -66,7 +72,7 @@ export class PaymentService {
          RETURNING id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at`,
         [file.id, s.dojo_registration_id, file.fileName, file.data, file.mime],
       );
-      return { replayed: false, receipt: rows[0] };
+      return { replayed: false, receipt: { ...rows[0], file_name: named(rows[0]) } };
     });
   }
 
