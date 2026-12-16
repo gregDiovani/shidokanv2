@@ -48,6 +48,11 @@ export default function DeadlineTimeline({ registrationStart, earlyBirdEnd, regi
   const frac = stage < segments ? Math.min(1, Math.max(0, (now - points[stage]) / (points[stage + 1] - points[stage]))) : 0
   // Tiap tahap diberi lebar sama (bukan sebanding durasi) supaya label tanggal tidak berdempetan.
   const progress = stage === segments ? 100 : ((stage + frac) / segments) * 100
+  // Posisi titik "Hari ini": sama dengan ujung progres, tapi dijaga minimal 22px dari lingkaran tahap
+  // di kiri-kanannya supaya tidak menempel/tertutup saat hari ini dekat sebuah tanggal (mis. sehari setelah dibuka).
+  const segStart = (stage / segments) * 100
+  const segEnd = ((stage + 1) / segments) * 100
+  const markerLeft = `clamp(calc(${segStart}% + 22px), ${progress}%, calc(${segEnd}% - 22px))`
 
   const nodes = [
     { short: tr('Dibuka', 'Opens'), full: tr('Pendaftaran dibuka', 'Registration opens') },
@@ -119,14 +124,6 @@ export default function DeadlineTimeline({ registrationStart, earlyBirdEnd, regi
             className="h-full rounded-full bg-linear-to-r from-crimson-dark to-crimson shadow-[0_0_12px_rgba(220,38,38,0.6)]"
             style={{ width: `${progress}%` }}
           />
-          {stage < segments && (
-            <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${progress}%` }}>
-              <span className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-crimson px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow-lg">
-                {tr('Hari ini', 'Today')}
-              </span>
-              <span className="block size-3.5 rounded-full border-2 border-white bg-crimson shadow-[0_0_0_4px_rgba(220,38,38,0.25)]" />
-            </div>
-          )}
         </div>
 
         <ol className="relative grid grid-cols-5">
@@ -164,6 +161,19 @@ export default function DeadlineTimeline({ registrationStart, earlyBirdEnd, regi
             )
           })}
         </ol>
+
+        {/* Penanda hari ini di lapisan sendiri, SETELAH daftar tahap: kalau di dalam garis, lingkaran tahap
+            (digambar sesudahnya) menutupinya saat hari ini dekat sebuah tanggal. Garis tetap di belakang lingkaran. */}
+        {stage < segments && (
+          <div className="pointer-events-none absolute top-2 z-10 h-1" style={{ left: inset, right: inset }}>
+            <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: markerLeft }}>
+              <span className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-crimson px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow-lg">
+                {tr('Hari ini', 'Today')}
+              </span>
+              <span className="block size-3.5 rounded-full border-2 border-white bg-crimson shadow-[0_0_0_4px_rgba(220,38,38,0.25)]" />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
