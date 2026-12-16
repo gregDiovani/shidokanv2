@@ -85,7 +85,14 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
 
   app.get("/payments/:id/content", { schema: { params: idParam } }, async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { rows } = await deps.pool.query(`SELECT file_name, mime_type, file_data FROM payments WHERE id = $1`, [id]);
+    const { rows } = await deps.pool.query(
+      `SELECT d.name AS dojo_name, p.created_at, p.mime_type, p.file_data
+         FROM payments p
+         JOIN dojo_registrations dr ON dr.id = p.dojo_registration_id
+         JOIN dojos d ON d.id = dr.dojo_id
+        WHERE p.id = $1`,
+      [id],
+    );
     if (!rows[0]) throw notFound();
     return sendReceipt(reply, rows[0]);
   });

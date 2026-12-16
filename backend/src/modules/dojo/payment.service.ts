@@ -3,16 +3,19 @@ import { withTransaction } from "../../config/db";
 import type { AppDeps } from "../../types";
 import type { DojoSession } from "../../lib/session";
 import { AppError, conflict, notFound } from "../../lib/errors";
-import { currentPeriod } from "../../lib/domain";
+import { currentPeriod, receiptDownloadName } from "../../lib/domain";
 
 export interface ReceiptUpload { id: string; fileName: string; mime: string; data: Buffer }
 
 /** Header unduhan privat: tidak di-cache, tidak dieksekusi browser. */
-export function sendReceipt(reply: FastifyReply, row: { file_name: string; mime_type: string; file_data: Buffer }) {
-  const asciiName = row.file_name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
+export function sendReceipt(
+  reply: FastifyReply,
+  row: { dojo_name: string; created_at: Date; mime_type: string; file_data: Buffer },
+) {
+  const name = receiptDownloadName(row.dojo_name, row.created_at, row.mime_type);
   return reply
     .header("Content-Type", row.mime_type)
-    .header("Content-Disposition", `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.file_name)}`)
+    .header("Content-Disposition", `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
     .header("Content-Security-Policy", "sandbox; default-src 'none'")
     .header("X-Content-Type-Options", "nosniff")
     .send(row.file_data);
@@ -84,8 +87,11 @@ export class PaymentService {
 
   async content(s: DojoSession, id: string) {
     const { rows } = await this.deps.pool.query(
-      `SELECT file_name, mime_type, file_data FROM payments
-        WHERE id = $1 AND dojo_registration_id = $2 AND deleted_at IS NULL`,
+      `SELECT d.name AS dojo_name, p.created_at, p.mime_type, p.file_data
+         FROM payments p
+         JOIN dojo_registrations dr ON dr.id = p.dojo_registration_id
+         JOIN dojos d ON d.id = dr.dojo_id
+        WHERE p.id = $1 AND p.dojo_registration_id = $2 AND p.deleted_at IS NULL`,
       [id, s.dojo_registration_id],
     );
     if (!rows[0]) throw notFound("Bukti transfer tidak ditemukan");

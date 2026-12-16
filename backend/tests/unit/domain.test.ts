@@ -1,4 +1,4 @@
-import { ageOn, currentPeriod, decidePricingType, detectReceiptMime, isClassEligible, isValidDateString } from "../../src/lib/domain";
+import { ageOn, currentPeriod, decidePricingType, detectReceiptMime, isClassEligible, isValidDateString, receiptDownloadName } from "../../src/lib/domain";
 import { KATA, KICKBOXING, KUMITE, PACKAGES } from "../../src/db/master-data";
 import { loadEnv } from "../../src/config/env";
 
@@ -94,6 +94,15 @@ describe("file dan environment", () => {
     expect(detectReceiptMime(Buffer.from("%PDF-1.7"))).toBe("application/pdf");
     expect(detectReceiptMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
     expect(detectReceiptMime(Buffer.from("<html>"))).toBeNull();
+  });
+  it("nama unduhan bukti: NamaDojo_YYYY-MM-DD_HHmm dalam WIB", () => {
+    // 17:30 UTC = 00:30 WIB keesokan harinya: tanggal harus ikut WIB.
+    expect(receiptDownloadName("Lion Surabaya", new Date("2026-12-15T17:30:00Z"), "image/png"))
+      .toBe("Lion_Surabaya_2026-12-16_0030.png");
+    expect(receiptDownloadName("  Dojo / Bekasi: Ré* ", new Date("2026-12-16T07:05:00Z"), "application/pdf"))
+      .toBe("Dojo_Bekasi_Re_2026-12-16_1405.pdf");
+    expect(receiptDownloadName("***", new Date("2026-12-16T07:05:00Z"), "image/jpeg"))
+      .toBe("Dojo_2026-12-16_1405.jpg");
   });
   const base = { DATABASE_URL: "postgres://x", REDIS_URL: "redis://x", APP_ORIGINS: "https://www.budokarate.or.id" };
   it("production menolak chaos mode", () => {
