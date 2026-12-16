@@ -2,7 +2,6 @@ import type { EventClass, Gender, Period, PricingPackage, PricingType } from './
 import type { Lang } from '@/lib/i18n'
 
 export const PRICING_TYPE = { EARLY_BIRD: 1, NORMAL: 2 } as const
-export const TSHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'] as const
 export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024
 export const RECEIPT_ACCEPT = 'application/pdf,image/jpeg,image/png'
 
@@ -25,6 +24,15 @@ export function formatDeadline(value: string, lang: Lang): string {
     day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta',
   })
   return `${text} WIB`
+}
+
+/**
+ * Batas Early Bird/pendaftaran di database bersifat eksklusif (00.00 WIB hari berikutnya).
+ * Untuk tampilan dimundurkan satu menit, supaya pelatih membaca "15 Januari pukul 23.59 WIB"
+ * dan tidak mengira tanggal 16 masih buka. Waktu tutup sebenarnya tidak berubah.
+ */
+export function lastMinuteOf(value: string): string {
+  return new Date(new Date(value).getTime() - 60_000).toISOString()
 }
 
 /** Tanggal deadline singkat dalam WIB, mis. "31 Des 2026" (seperti di juklak). */

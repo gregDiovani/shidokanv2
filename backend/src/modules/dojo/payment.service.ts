@@ -3,7 +3,7 @@ import { withTransaction } from "../../config/db";
 import type { AppDeps } from "../../types";
 import type { DojoSession } from "../../lib/session";
 import { AppError, conflict, notFound } from "../../lib/errors";
-import { currentPeriod } from "../../lib/domain";
+import { currentPeriod, receiptFileName } from "../../lib/domain";
 
 export interface ReceiptUpload { id: string; fileName: string; mime: string; data: Buffer }
 
@@ -17,12 +17,14 @@ export const receiptQuery = {
  * (hanya PDF/JPEG/PNG). CSP sandbox tetap dipakai saat inline; viewer PDF Chrome tetap jalan.
  */
 export function sendReceipt(
-  reply: FastifyReply, row: { file_name: string; mime_type: string; file_data: Buffer }, inline = false,
+  reply: FastifyReply,
+  row: { dojo_name: string; created_at: Date; mime_type: string; file_data: Buffer },
+  inline = false,
 ) {
-  const asciiName = row.file_name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
+  const name = receiptFileName(row.dojo_name, row.created_at, row.mime_type);
   return reply
     .header("Content-Type", row.mime_type)
-    .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.file_name)}`)
+    .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
     .header("Content-Security-Policy", "sandbox; default-src 'none'")
     .header("X-Content-Type-Options", "nosniff")
     .send(row.file_data);
@@ -53,6 +55,12 @@ export class PaymentService {
   async upload(s: DojoSession, file: ReceiptUpload) {
     return withTransaction(this.deps.pool, async (client) => {
       await this.lockOpen(client, s);
+      // Nama dojo untuk nama tampilan bukti di respons (sama dengan yang dipakai daftar dan unduhan).
+      const dojo = await client.query(
+        `SELECT d.name FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id WHERE dr.id = $1`,
+        [s.dojo_registration_id],
+      );
+      const named = (p: { mime_type: string; created_at: Date }) => receiptFileName(dojo.rows[0].name, p.created_at, p.mime_type);
       // Retry upload dengan UUID yang sama dan isi identik mengembalikan hasil lama.
       const existing = await client.query(
         `SELECT id, dojo_registration_id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at,
@@ -65,7 +73,7 @@ export class PaymentService {
         if (e.dojo_registration_id !== s.dojo_registration_id || !e.same_content) {
           throw conflict("IDEMPOTENCY_CONFLICT", "ID upload sudah dipakai untuk file lain");
         }
-        return { replayed: true, receipt: { id: e.id, file_name: e.file_name, mime_type: e.mime_type, size_bytes: e.size_bytes, created_at: e.created_at } };
+        return { replayed: true, receipt: { id: e.id, file_name: named(e), mime_type: e.mime_type, size_bytes: e.size_bytes, created_at: e.created_at } };
       }
       const { rows } = await client.query(
         `INSERT INTO payments (id, dojo_registration_id, file_name, file_data, mime_type)
@@ -73,7 +81,7 @@ export class PaymentService {
          RETURNING id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at`,
         [file.id, s.dojo_registration_id, file.fileName, file.data, file.mime],
       );
-      return { replayed: false, receipt: rows[0] };
+      return { replayed: false, receipt: { ...rows[0], file_name: named(rows[0]) } };
     });
   }
 
@@ -94,8 +102,11 @@ export class PaymentService {
 
   async content(s: DojoSession, id: string) {
     const { rows } = await this.deps.pool.query(
-      `SELECT file_name, mime_type, file_data FROM payments
-        WHERE id = $1 AND dojo_registration_id = $2 AND deleted_at IS NULL`,
+      `SELECT d.name AS dojo_name, p.created_at, p.mime_type, p.file_data
+         FROM payments p
+         JOIN dojo_registrations dr ON dr.id = p.dojo_registration_id
+         JOIN dojos d ON d.id = dr.dojo_id
+        WHERE p.id = $1 AND p.dojo_registration_id = $2 AND p.deleted_at IS NULL`,
       [id, s.dojo_registration_id],
     );
     if (!rows[0]) throw notFound("Bukti transfer tidak ditemukan");

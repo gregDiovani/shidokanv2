@@ -207,8 +207,10 @@ export default function Footer() {
               <iframe
                 title="Lokasi Shidokan Indonesia"
                 src="https://www.google.com/maps/embed?pb=!1m2!2m1!1sJl.%20Kalisari%20I%20No.1%2C%20RT.001%2FRW.11%2C%20Kapasari%2C%20Kec.%20Genteng%2C%20Surabaya%2C%20Jawa%20Timur%2060272"
-                className="w-full h-full grayscale-40 contrast-125"
-                style={{ border: 0 }}
+                className="w-full h-full"
+                // Embed Google Maps tidak bisa diberi tema gelap; warna dibalik dengan filter. hue-rotate 180°
+                // mengembalikan rona asli (pin tetap merah, air tetap biru) setelah invert; grayscale meredam warna.
+                style={{ border: 0, filter: 'invert(90%) hue-rotate(180deg) grayscale(40%) contrast(90%)' }}
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
               />

@@ -7,6 +7,7 @@ import { motion } from 'framer-motion'
 import { CalendarDays, MapPin, Scale, Trophy } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { TOURNAMENT, tournamentPhase } from '@/lib/registration/event-info'
+import { RegisteredStatsLine } from '@/components/registration/RegisteredStats'
 
 export default function TournamentHighlight() {
   const { lang } = useLanguage()
@@ -53,7 +54,14 @@ export default function TournamentHighlight() {
               alt={slideAlt(poster.kind)}
               fill
               // Lebar kolom poster sebenarnya: maks. ~500px di desktop, 448px (max-w-md) di layar kecil.
-              sizes="(min-width: 1024px) 500px, (min-width: 448px) 448px, 100vw"
+              // Foto venue mendatar (16:9) di kotak tegak (3:4) dengan object-cover, jadi yang tampil hanya
+              // bagian tengahnya: lebar gambar yang dibutuhkan ±2,4× lebar kotak. Tanpa ini Next mengirim
+              // versi 640px yang lalu diperbesar browser sehingga terlihat pecah.
+              sizes={
+                poster.kind === 'venue'
+                  ? '(min-width: 1024px) 1200px, (min-width: 448px) 1080px, 240vw'
+                  : '(min-width: 1024px) 500px, (min-width: 448px) 448px, 100vw'
+              }
               className="object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
           </a>
@@ -85,7 +93,7 @@ export default function TournamentHighlight() {
           </div>
 
           <h2 className="font-display text-5xl font-bold uppercase leading-[0.95] tracking-tight sm:text-6xl">
-            {TOURNAMENT.name}
+            <span className="text-gold">{TOURNAMENT.name}</span>
             <br />
             <span className="text-crimson">{TOURNAMENT.year}</span>
           </h2>
@@ -104,6 +112,9 @@ export default function TournamentHighlight() {
               </span>
             ))}
           </div>
+
+          {/* Muncul otomatis setelah minimal 5 dojo atau 30 atlet terdaftar. */}
+          <RegisteredStatsLine className="mt-6" />
 
           <div className="mt-8 space-y-3">
             {[

@@ -66,6 +66,19 @@ describe("event publik", () => {
     expect(JSON.stringify(body)).not.toContain(h.dojo1.code);
     expect(body.period).toEqual({ open: true, pricingType: 1 });
   });
+
+  it("stats: boleh di-cache publik; di bawah ambang tidak membocorkan angka", async () => {
+    const res = await h.app.inject({ method: "GET", url: "/events/samurai-dream-cup-ii-2027/stats" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("public, max-age=60");
+    const body = res.json();
+    expect(body.visible).toBe(false);
+    expect(body).not.toHaveProperty("athlete_count");
+    expect(body).not.toHaveProperty("dojos");
+
+    const missing = await h.app.inject({ method: "GET", url: "/events/tidak-ada/stats" });
+    expect(missing.statusCode).toBe(404);
+  });
 });
 
 describe("pendaftaran atlet", () => {
@@ -180,7 +193,16 @@ describe("bukti transfer & pernyataan", () => {
     const reg = h.dojo1.registrationId;
     const id = randomUUID();
     const up = uploadBody({ id });
-    expect((await a.inject("POST", "/dojo/payments", up.payload, up.headers)).statusCode).toBe(201);
+    const posted = await a.inject("POST", "/dojo/payments", up.payload, up.headers);
+    expect(posted.statusCode).toBe(201);
+    // Nama tampilan (respons upload + daftar) sama dengan nama unduhan, bukan nama asli "bukti.pdf".
+    const shown = posted.json().receipt.file_name;
+    expect(shown).toMatch(/^bukti_transfer_Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf$/);
+    expect((await a.inject("GET", "/dojo/dashboard")).json().receipts.find((r: any) => r.id === id)?.file_name).toBe(shown);
+    const own = await a.inject("GET", `/dojo/payments/${id}/content`);
+    expect(own.headers["content-disposition"]).toContain(`filename="${shown}"`);
+    // Nama asli tetap tersimpan di DB sebagai jejak.
+    expect((await h.pool.query(`SELECT file_name FROM payments WHERE id = $1`, [id])).rows[0].file_name).toBe("bukti.pdf");
 
     expect((await a.inject("DELETE", `/dojo/payments/${id}`)).statusCode).toBe(200);
     // Klik ganda tetap sukses dan waktu hapus pertama tidak bergeser.
@@ -200,12 +222,14 @@ describe("bukti transfer & pernyataan", () => {
     const admin = await loginAdmin(h);
     const detail = (await admin.inject("GET", `/admin/dojo-registrations/${reg}`)).json();
     expect(detail.receipts.some((r: any) => r.id === id)).toBe(false);
-    expect((await admin.inject("GET", `/admin/payments/${id}/content`)).statusCode).toBe(200);
+    const dl = await admin.inject("GET", `/admin/payments/${id}/content`);
+    expect(dl.statusCode).toBe(200);
+    // Nama unduhan dari nama dojo + waktu upload, bukan nama file asli ("bukti.pdf").
+    expect(dl.headers["content-disposition"]).toMatch(/^attachment; filename="bukti_transfer_Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf"/);
     // Mode lihat: inline, tetap di-sandbox.
     const view = await admin.inject("GET", `/admin/payments/${id}/content?inline=1`);
     expect(view.headers["content-disposition"]).toMatch(/^inline;/);
     expect(view.headers["content-security-policy"]).toBe("sandbox; default-src 'none'");
-    expect((await admin.inject("GET", `/admin/payments/${id}/content`)).headers["content-disposition"]).toMatch(/^attachment;/);
     expect((await admin.inject("GET", `/admin/payments/${id}/content?inline=yes`)).statusCode).toBe(400);
     const live = await count(
       `SELECT count(*) AS n FROM payments WHERE dojo_registration_id = $1 AND deleted_at IS NULL`, [reg],

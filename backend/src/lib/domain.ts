@@ -92,3 +92,25 @@ export function sanitizeFileName(name: string | undefined, mime: string): string
   const ext = mime === "application/pdf" ? "pdf" : mime === "image/png" ? "png" : "jpg";
   return `bukti_transfer.${ext}`;
 }
+
+// Jam diikutkan karena satu dojo bisa upload beberapa bukti di hari yang sama; tanpa jam nama bentrok.
+// Waktu WIB supaya tanggal sama dengan yang dilihat panitia (created_at tersimpan UTC).
+const WIB_PARTS = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+/**
+ * Nama bukti transfer yang ditampilkan di daftar dan dipakai saat diunduh:
+ * bukti_transfer_NamaDojo_YYYY-MM-DD_HHmm.ext. Dihitung saat dibaca, bukan disimpan, supaya bukti lama
+ * ikut seragam dan nama asli upload tetap ada di DB sebagai jejak bila ada sengketa.
+ */
+export function receiptFileName(dojoName: string, uploadedAt: Date, mime: string): string {
+  const p = Object.fromEntries(WIB_PARTS.formatToParts(uploadedAt).map((x) => [x.type, x.value]));
+  // Hanya huruf/angka ASCII: aman di semua OS dan tidak perlu di-escape di header.
+  const dojo = dojoName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+/, "").slice(0, 60).replace(/_+$/, "") || "Dojo";
+  // Ekstensi dari mime hasil deteksi signature, bukan dari nama upload yang bisa tidak sesuai isi.
+  const ext = mime === "application/pdf" ? "pdf" : mime === "image/png" ? "png" : "jpg";
+  return `bukti_transfer_${dojo}_${p.year}-${p.month}-${p.day}_${p.hour}${p.minute}.${ext}`;
+}

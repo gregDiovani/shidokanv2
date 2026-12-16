@@ -72,6 +72,34 @@
   opacity: 0.035;
 }
 
+/* Teks emas metalik seperti judul poster Samurai Dream Cup: terang di atas, gelap di tengah, berkilau di bawah. */
+.text-gold {
+  background-image: linear-gradient(180deg, #fff4c8 0%, #f2d27a 30%, #c8922f 52%, #f7df92 72%, #a8741f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  /* Untuk <span> yang terlipat ke beberapa baris (di HP): tiap baris mendapat gradasi utuh sendiri. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  /* Bayangan tipis agar huruf tetap tegas di atas latar poster. */
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+}
+
+/* Cetak (daftar peserta dojo): kertas putih A4, tanpa tekstur dan latar gelap situs. */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  .grain::after {
+    display: none;
+  }
+}
+
 /* Red accent line utility */
 .red-line {
   width: 3rem;

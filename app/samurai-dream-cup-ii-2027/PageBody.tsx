@@ -1,17 +1,20 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { CalendarDays, ChevronDown, Clock, KeyRound, Trophy } from 'lucide-react'
+import { ChevronDown, KeyRound } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
-import { REGISTRATION_PATH } from '@/lib/registration/event-info'
+import { REGISTRATION_PATH, TOURNAMENT } from '@/lib/registration/event-info'
 import { api, ApiError, errorMessage, EVENT_SLUG, setCsrfToken, type PublicEvent, type SessionInfo } from '@/lib/registration/api'
 import {
-  ageRangeLabel, formatDate, formatDeadline, genderLabel, periodLabel,
+  ageRangeLabel, formatDate, genderLabel,
 } from '@/lib/registration/format'
-import { Badge, Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
+import DeadlineTimeline from '@/components/registration/DeadlineTimeline'
+import RegisteredStats from '@/components/registration/RegisteredStats'
+import { Btn, Eyebrow, Field, inputClass, LoadingScreen, Notice } from '@/components/registration/ui'
 import { useLoginCaptcha } from '@/components/registration/Turnstile'
 
 export default function RegistrationPageBody({ initialEvent = null }: { initialEvent?: PublicEvent | null }) {
@@ -79,41 +82,44 @@ export default function RegistrationPageBody({ initialEvent = null }: { initialE
     return <div className="pt-32"><LoadingScreen label={tr('Memuat event…', 'Loading event…')} /></div>
   }
 
-  const period = periodLabel(event.period, lang)
-
   return (
     <>
       {/* Header */}
-      <section className="mx-auto max-w-7xl px-4 pb-12 pt-40 sm:px-6 lg:px-8">
+      <section className="relative isolate">
+        {/* Poster samar di belakang judul; memudar ke bawah (mask) supaya menyatu dengan latar halaman tanpa garis batas. */}
+        <div
+          aria-hidden
+          // Mulai di bawah navbar (fixed, h-16 / lg:h-20) supaya bagian atas poster tidak tertutup.
+          className="pointer-events-none absolute inset-x-0 bottom-0 top-16 -z-10 overflow-hidden lg:top-20 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]"
+        >
+          <Image src="/images/samurai-dream-cup/poster-1.jpg" alt="" fill priority sizes="100vw" className="object-cover object-[center_35%] opacity-[0.18]" />
+        </div>
+      <div className="mx-auto max-w-7xl px-4 pb-12 pt-40 sm:px-6 lg:px-8">
         <Eyebrow>{tr('Pendaftaran Turnamen', 'Tournament Registration')}</Eyebrow>
-        <h1 className="mb-6 max-w-4xl text-balance font-display text-5xl font-bold uppercase leading-none tracking-tight sm:text-6xl md:text-7xl">
+        {/* Status & tanggal tidak diulang di sini: sudah tampil di garis waktu di bawah. */}
+        <h1 className="text-gold max-w-4xl text-balance font-display text-5xl font-bold uppercase leading-none tracking-tight sm:text-6xl md:text-7xl">
           {event.name}
         </h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge tone={period.tone === 'open' ? 'crimson' : 'muted'}>{period.text}</Badge>
-          <span className="text-sm text-muted-foreground">
-            {tr('Hari pertandingan', 'Competition day')}: {formatDate(event.event_date, lang)}
-          </span>
-        </div>
+      </div>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-5">
           {/* Info event */}
           <div className="space-y-10 lg:col-span-3">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {[
-                { icon: CalendarDays, label: tr('Dibuka', 'Opens'), value: formatDeadline(event.registration_start, lang) },
-                { icon: Clock, label: tr('Early Bird s.d.', 'Early Bird until'), value: formatDeadline(event.early_bird_end, lang) },
-                { icon: Trophy, label: tr('Ditutup', 'Closes'), value: formatDeadline(event.registration_end, lang) },
-              ].map(({ icon: Icon, label, value }) => (
-                <div key={label} className="rounded-lg border bg-card p-5">
-                  <Icon size={18} className="mb-3 text-crimson" />
-                  <p className="font-display text-xs font-semibold uppercase tracking-[0.15em] text-muted-foreground">{label}</p>
-                  <p className="mt-1 text-sm text-foreground">{value}</p>
-                </div>
-              ))}
-            </div>
+            {/* Garis waktu yang sama dengan dashboard dojo, supaya tenggat terbaca seragam. */}
+            <DeadlineTimeline
+              className="mt-0"
+              registrationStart={event.registration_start}
+              earlyBirdEnd={event.early_bird_end}
+              registrationEnd={event.registration_end}
+              weighInDate={TOURNAMENT.weighInDate}
+              eventDate={event.event_date}
+              serverTime={event.server_time}
+            />
+
+            {/* Tidak dirender sampai minimal 5 dojo atau 30 atlet terdaftar (diputuskan backend). */}
+            <RegisteredStats />
 
             {/* Kelas */}
             <div>

@@ -131,6 +131,18 @@ export interface Roster {
   }
 }
 
+/** GET /events/:slug/stats. Di bawah ambang (5 dojo atau 30 atlet) backend hanya mengirim visible=false. */
+export type EventStats =
+  | { visible: false; updated_at: string }
+  | {
+      visible: true
+      dojo_count: number
+      athlete_count: number
+      disciplines: { code: string; name: string; athletes: number }[]
+      dojos: { name: string; city: string | null; athletes: number }[]
+      updated_at: string
+    }
+
 export interface SessionInfo {
   role: 'DOJO' | 'ADMIN'
   csrf_token: string

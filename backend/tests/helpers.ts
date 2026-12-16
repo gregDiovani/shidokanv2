@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import RedisMock from "ioredis-mock";
 import type Redis from "ioredis";
+import type { RequestLimits } from "../src/lib/rate-limit";
 import argon2 from "argon2";
 import { createPool, withTransaction } from "../src/config/db";
 import { loadEnv } from "../src/config/env";
@@ -39,7 +40,9 @@ export interface Harness {
 /** Captcha palsu untuk test: token "ok" lolos, selain itu gagal. */
 export const fakeCaptcha = { siteKey: "test-site-key", verify: async (token: string) => token === "ok" };
 
-export async function setupHarness(opts: { redis?: Redis; captcha?: typeof fakeCaptcha | null } = {}): Promise<Harness> {
+export async function setupHarness(
+  opts: { redis?: Redis; captcha?: typeof fakeCaptcha | null; requestLimits?: RequestLimits | null } = {},
+): Promise<Harness> {
   const url = await createTestDatabase();
   const pool = createPool(url);
   await runMigrations(pool);
@@ -75,7 +78,9 @@ export async function setupHarness(opts: { redis?: Redis; captcha?: typeof fakeC
   const env = loadEnv({
     APP_ENV: "test", NODE_ENV: "test", DATABASE_URL: url, REDIS_URL: "redis://mock", APP_ORIGINS: ORIGIN, TZ: "UTC",
   });
-  const app = await buildApp({ env, pool, redis, clock: fixedClock(() => clock.now), testHooks: hooks, captcha: opts.captcha === undefined ? fakeCaptcha : opts.captcha, logger: false });
+  const app = await buildApp({ env, pool, redis, clock: fixedClock(() => clock.now), testHooks: hooks, captcha: opts.captcha === undefined ? fakeCaptcha : opts.captcha,
+    // Test lain mengirim ratusan request dari satu IP; batas umum hanya aktif di test yang memintanya.
+    requestLimits: opts.requestLimits ?? null, logger: false });
   await app.ready();
 
   return {

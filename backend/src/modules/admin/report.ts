@@ -61,15 +61,15 @@ export async function buildEventReport(
     { header: "Dojo", key: "dojo", width: 28 }, { header: "Kota", key: "city", width: 16 },
     { header: "Nama", key: "full_name", width: 28 }, { header: "Tgl lahir", key: "birth_date", width: 12 },
     { header: "Gender", key: "gender", width: 10 }, { header: "Berat (kg)", key: "weight", width: 10 },
-    { header: "No. KTA", key: "kta_number", width: 16 }, { header: "Kaos", key: "tshirt_size", width: 8 },
+    // Kolom Kaos dihapus: hadiah Early Bird diganti tas lipat (tanpa ukuran). Data tshirt_size lama tetap di DB.
+    { header: "No. KTA", key: "kta_number", width: 16 },
     { header: "Kelas", key: "classes", width: 50 }, { header: "Tier", key: "tier", width: 12 },
     { header: "Jml kategori", key: "category_count", width: 12 }, { header: "Biaya (IDR)", key: "price", width: 14 },
     { header: "Didaftarkan (WIB)", key: "created_at", width: 22 },
   ];
   for (const a of athletes.rows) {
     s1.addRow({
-      ...a, gender: genderName(a.gender), tier: tierName(a.pricing_type),
-      tshirt_size: a.includes_tshirt ? a.tshirt_size : "", created_at: wib(a.created_at),
+      ...a, gender: genderName(a.gender), tier: tierName(a.pricing_type), created_at: wib(a.created_at),
     });
   }
   const s2 = wb.addWorksheet("Kelas");

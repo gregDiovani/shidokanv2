@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { useLanguage } from '@/lib/i18n'
 import type { Period, PublicEvent } from '@/lib/registration/api'
-import { formatShortDeadline, pricingTypeLabel, rupiah, PRICING_TYPE } from '@/lib/registration/format'
+import { formatShortDeadline, lastMinuteOf, pricingTypeLabel, rupiah, PRICING_TYPE } from '@/lib/registration/format'
 import { Badge } from './ui'
 
 /** Kategori tunggal persis seperti tabel biaya di juklak. */
@@ -34,7 +34,8 @@ export default function FeeTable({
     return (count: number, type: number) => map.get(count)?.[type]
   }, [packages])
 
-  const ebDate = formatShortDeadline(earlyBirdEnd, lang)
+  // Batas eksklusif (1 Jan 00.00 WIB) → tampil sebagai hari terakhir yang masih Early Bird (31 Des).
+  const ebDate = formatShortDeadline(lastMinuteOf(earlyBirdEnd), lang)
   const rows: { label: string; count: number }[] = [
     ...SINGLE_CATEGORIES.map((label) => ({ label, count: 1 })),
     { label: tr('2 kategori', '2 categories'), count: 2 },
@@ -44,6 +45,11 @@ export default function FeeTable({
     { type: PRICING_TYPE.EARLY_BIRD, note: tr(`s.d. ${ebDate}`, `until ${ebDate}`) },
     { type: PRICING_TYPE.NORMAL, note: tr(`setelah ${ebDate}`, `after ${ebDate}`) },
   ]
+  // Kolom harga yang berlaku sekarang diberi latar tipis dari header sampai baris terakhir,
+  // kolom lainnya diredupkan, supaya pelatih langsung melihat harga yang dipakai. Tutup = tidak ada sorotan.
+  const isActive = (type: number) => period.open && period.pricingType === type
+  // Netral (bukan merah) supaya sorotan halus; penanda utama tetap badge "Berlaku sekarang" di header.
+  const activeCol = 'bg-white/5 shadow-[inset_1px_0_0_rgba(255,255,255,0.08),inset_-1px_0_0_rgba(255,255,255,0.08)]'
   const cell = (count: number, type: number) => {
     const v = priceOf(count, type)
     return v != null ? rupiah(v) : '—'
@@ -66,9 +72,9 @@ export default function FeeTable({
             <tr className="border-b text-left font-display text-xs uppercase tracking-wider text-muted-foreground">
               <th className="px-4 py-3">{tr('Kategori', 'Category')}</th>
               {columns.map((c) => {
-                const active = period.open && period.pricingType === c.type
+                const active = isActive(c.type)
                 return (
-                  <th key={c.type} className={`px-4 py-3 text-right ${active ? 'text-crimson' : ''}`}>
+                  <th key={c.type} className={`px-4 py-3 text-right ${active ? `text-crimson ${activeCol}` : ''}`}>
                     <div className="flex flex-col items-end gap-1">
                       <span>{pricingTypeLabel(c.type, lang)} ({c.note})</span>
                       {active && <Badge tone="crimson">{tr('Berlaku sekarang', 'Current')}</Badge>}
@@ -83,7 +89,14 @@ export default function FeeTable({
               <tr key={r.label} className="border-t">
                 <td className="px-4 py-3">{r.label}</td>
                 {columns.map((c) => (
-                  <td key={c.type} className="px-4 py-3 text-right font-semibold tabular-nums">{cell(r.count, c.type)}</td>
+                  <td
+                    key={c.type}
+                    className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                      isActive(c.type) ? `text-foreground ${activeCol}` : period.open ? 'text-muted-foreground' : ''
+                    }`}
+                  >
+                    {cell(r.count, c.type)}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -91,8 +104,8 @@ export default function FeeTable({
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        {tr('Harga Early Bird termasuk kaos turnamen; harga Normal tidak termasuk kaos.',
-          'Early Bird pricing includes the tournament T-shirt; Normal pricing does not.')}
+        {tr('Harga Early Bird termasuk tas lipat Shidokan; harga Normal tidak termasuk tas lipat.',
+          'Early Bird pricing includes a Shidokan foldable bag; Normal pricing does not.')}
       </p>
     </div>
   )

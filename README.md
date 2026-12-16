@@ -213,7 +213,7 @@ Majukan deadline ke beberapa menit dari sekarang. Event dan data atlet tetap; ha
 npm run db:seed-master -- --early-bird-end=+3m --registration-end=+6m --confirm-db=shidokan_staging
 ```
 
-Buka dashboard dojo: sebelum menit ke-3 atlet baru dapat harga Early Bird, setelahnya Normal (tanpa kaos), dan setelah menit ke-6 dashboard hanya-baca. Selesai uji, **wajib** kembalikan ke tanggal resmi (1 Jan & 16 Jan 2027, 00.00 WIB):
+Buka dashboard dojo: sebelum menit ke-3 atlet baru dapat harga Early Bird, setelahnya Normal (tanpa tas lipat), dan setelah menit ke-6 dashboard hanya-baca. Selesai uji, **wajib** kembalikan ke tanggal resmi (1 Jan & 16 Jan 2027, 00.00 WIB):
 
 ```bash
 npm run db:seed-master -- --restore-deadlines --confirm-db=shidokan_staging
@@ -250,6 +250,38 @@ location / {
 ```
 
 Batas `client_max_body_size` harus lebih besar dari file terbesar yang diunggah, yaitu PDF Technical Handbook (backend menerima sampai 20 MB). Kalau terlalu kecil, Nginx menolak upload dengan error 413 sebelum request sampai ke backend. Batas per jenis file tetap dijaga backend: bukti transfer 5 MB, body JSON 64 KB.
+
+#### Gzip dan batas request di Nginx
+
+Backend sudah membatasi request per IP per menit (semua 300, tulis 60, upload 10; lihat `backend/src/lib/rate-limit.ts`). Batas di Nginx adalah lapisan pertama: banjir request ditolak sebelum sampai ke Node. Angkanya sengaja lebih longgar dari backend supaya hanya menahan banjir, bukan pemakaian normal. Gzip membuat JSON dashboard 5–10 kali lebih kecil saat dikirim (terasa di internet HP).
+
+Buat `/etc/nginx/conf.d/shidokan-limit.conf` (file di `conf.d/` otomatis masuk blok `http`):
+
+```nginx
+# 10 request/detik per IP, sesaat boleh 40 lebih (buka dashboard memanggil beberapa endpoint sekaligus).
+limit_req_zone $binary_remote_addr zone=shidokan_api:10m rate=10r/s;
+limit_req_status 429;
+
+# Cek dulu `grep -n gzip /etc/nginx/nginx.conf`: kalau sudah ada `gzip on;`, hapus baris gzip on di bawah
+# (directive ganda membuat nginx -t gagal). Gambar dan PDF tidak dikompres karena sudah terkompresi.
+gzip on;
+gzip_vary on;
+gzip_proxied any;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types application/json application/javascript text/css text/plain image/svg+xml;
+```
+
+Lalu tambahkan satu baris di `location /api/`:
+
+```nginx
+location /api/ {
+    limit_req zone=shidokan_api burst=40 nodelay;
+    # ... baris proxy_pass dan lainnya tetap
+}
+```
+
+Terapkan: `nginx -t && systemctl reload nginx`. Kalau situs di belakang proxy Cloudflare (awan oranye), `$binary_remote_addr` berisi IP Cloudflare, bukan pengunjung: pasang dulu `real_ip_header CF-Connecting-IP` dengan daftar IP Cloudflare, atau semua pengunjung akan berbagi satu batas.
 
 Kenapa lewat Nginx, bukan lewat proxy Next.js:
 
@@ -403,3 +435,53 @@ kubectl rollout restart deploy/shidokan-backend && kubectl rollout status deploy
 Rollback cepat: `kubectl rollout undo deploy/shidokan-backend` hanya berguna bila image lama masih bertag berbeda (script memberi tag per commit); cara paling aman adalah checkout commit sebelumnya lalu ulangi build + impor + restart. Migrasi bersifat aditif, jadi tidak perlu dibatalkan.
 
 **Hindari deploy backend di hari deadline** (sekitar 31 Des–1 Jan dan 15–16 Jan): merge ke `master` langsung memicu deploy otomatis dari CI.
+
+---
+
+## Backup & restore database
+
+Backup `shidokan_prod` dibuat otomatis setiap hari oleh CronJob `postgres-backup` di k3s. Filenya ada di `/srv/backups/postgres/shidokan_prod_YYYYMMDD-HHMMSS.dump` (format `pg_dump -Fc`), dan salinannya disimpan di Backblaze B2.
+
+Ada tiga script, masing-masing untuk keperluan berbeda:
+
+| Script | Kapan dipakai | Jalan di | Menyentuh production? |
+|---|---|---|---|
+| [deploy/vps/restore-test.sh](deploy/vps/restore-test.sh) | Rutin, untuk memastikan backup bisa di-restore | VPS | Tidak |
+| [deploy/local/restore-local.ps1](deploy/local/restore-local.ps1) | Mengecek isi backup atau mencari bug dengan data asli di laptop | Laptop Windows | Tidak |
+| [deploy/vps/restore-prod.sh](deploy/vps/restore-prod.sh) | **Darurat saja**: data production hilang atau rusak | VPS | **Ya** |
+
+### Uji backup di VPS
+
+```bash
+./deploy/vps/restore-test.sh                          # dump terbaru di /srv/backups/postgres
+./deploy/vps/restore-test.sh shidokan_prod --from-b2  # uji salinan di Backblaze B2
+```
+
+Script ini me-restore ke container Postgres sementara, menampilkan jumlah baris per tabel, lalu menghapus container tersebut.
+
+### Coba backup di laptop
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\local\restore-local.ps1 -Server user@ip-vps
+```
+
+Data masuk ke database terpisah `shidokan_prodcopy` di Docker lokal, jadi database dev tidak tertimpa. Panduan lengkapnya ada di [backend/README.md](backend/README.md#mencoba-backup-production-di-laptop).
+
+> ⚠️ Dump production berisi **data pribadi** (nomor HP pelatih, data atlet, bukti transfer, kode akses dojo, hash password panitia). Jangan dibagikan atau di-commit, dan hapus dari laptop setelah selesai. Script menghapus file dump otomatis, kecuali dijalankan dengan `-KeepDump`.
+
+### Restore darurat ke production
+
+```bash
+./deploy/vps/restore-prod.sh /srv/backups/postgres/shidokan_prod_YYYYMMDD-HHMMSS.dump
+```
+
+Script ini dirancang aman:
+
+1. File dump dicek dulu sebelum apa pun diubah.
+2. Kondisi production **saat ini** di-backup dulu.
+3. Restore masuk ke database **baru**, jadi production tetap melayani selama proses berjalan.
+4. Jumlah baris data lama dan baru ditampilkan, lalu harus dikonfirmasi dengan mengetik `YA`.
+5. Database ditukar, dan backend mati sekitar 30 detik.
+6. Database lama tidak dihapus, tapi disimpan sebagai `shidokan_prod_old_<waktu>`. Kalau hasilnya salah, perintah untuk mengembalikannya dicetak di akhir script.
+
+**Semua data yang masuk setelah waktu backup itu akan hilang dari database aktif**, misalnya atlet atau bukti transfer yang ditambahkan setelahnya. Pilih file dump yang paling baru, dan sebaiknya beri tahu pelatih bila ada data yang perlu diisi ulang.
