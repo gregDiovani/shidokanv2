@@ -194,6 +194,8 @@ describe("bukti transfer & pernyataan", () => {
     const id = randomUUID();
     const up = uploadBody({ id });
     expect((await a.inject("POST", "/dojo/payments", up.payload, up.headers)).statusCode).toBe(201);
+    const own = await a.inject("GET", `/dojo/payments/${id}/content`);
+    expect(own.headers["content-disposition"]).toMatch(/filename="Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf"/);
 
     expect((await a.inject("DELETE", `/dojo/payments/${id}`)).statusCode).toBe(200);
     // Klik ganda tetap sukses dan waktu hapus pertama tidak bergeser.
@@ -213,7 +215,10 @@ describe("bukti transfer & pernyataan", () => {
     const admin = await loginAdmin(h);
     const detail = (await admin.inject("GET", `/admin/dojo-registrations/${reg}`)).json();
     expect(detail.receipts.find((r: any) => r.id === id)?.deleted_at).toBeTruthy();
-    expect((await admin.inject("GET", `/admin/payments/${id}/content`)).statusCode).toBe(200);
+    const dl = await admin.inject("GET", `/admin/payments/${id}/content`);
+    expect(dl.statusCode).toBe(200);
+    // Nama unduhan dari nama dojo + waktu upload, bukan nama file asli ("bukti.pdf").
+    expect(dl.headers["content-disposition"]).toMatch(/filename="Lion_Surabaya_\d{4}-\d{2}-\d{2}_\d{4}\.pdf"/);
     const live = await count(
       `SELECT count(*) AS n FROM payments WHERE dojo_registration_id = $1 AND deleted_at IS NULL`, [reg],
     );
