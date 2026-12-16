@@ -8,7 +8,7 @@ import { ADMIN_ROLE, sanitizeFileName } from "../../lib/domain";
 
 const HANDBOOK_MAX_BYTES = 20 * 1024 * 1024; // 20 MiB
 import { authenticate } from "../auth/auth.guard";
-import { sendReceipt } from "../dojo/payment.service";
+import { receiptQuery, sendReceipt } from "../dojo/payment.service";
 import { contactBodySchema, updateDojoContact } from "../dojo/contact";
 import { loadRoster } from "../dojo/roster.repository";
 import { buildEventReport } from "./report";
@@ -78,12 +78,12 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
 
   app.get("/dojo-registrations/:id", { schema: { params: idParam } }, async (req) => {
     const { id } = req.params as { id: string };
-    const roster = await loadRoster(deps.pool, id, await deps.clock.now(), { includeDeletedReceipts: true });
+    const roster = await loadRoster(deps.pool, id, await deps.clock.now());
     if (!roster) throw notFound();
     return roster;
   });
 
-  app.get("/payments/:id/content", { schema: { params: idParam } }, async (req, reply) => {
+  app.get("/payments/:id/content", { schema: { params: idParam, querystring: receiptQuery } }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const { rows } = await deps.pool.query(
       `SELECT d.name AS dojo_name, p.created_at, p.mime_type, p.file_data
@@ -94,7 +94,7 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
       [id],
     );
     if (!rows[0]) throw notFound();
-    return sendReceipt(reply, rows[0]);
+    return sendReceipt(reply, rows[0], (req.query as { inline?: string }).inline === "1");
   });
 
   // Koreksi manual paket setelah panitia cek tanggal transfer; tidak terikat deadline coach.

@@ -7,15 +7,24 @@ import { currentPeriod, receiptFileName } from "../../lib/domain";
 
 export interface ReceiptUpload { id: string; fileName: string; mime: string; data: Buffer }
 
-/** Header unduhan privat: tidak di-cache, tidak dieksekusi browser. */
+/** ?inline=1 menampilkan bukti di browser alih-alih mengunduh. */
+export const receiptQuery = {
+  type: "object", additionalProperties: false, properties: { inline: { type: "string", enum: ["1"] } },
+} as const;
+
+/**
+ * Header bukti privat: tidak di-cache, tidak dieksekusi browser. Isi file sudah dicek magic byte
+ * (hanya PDF/JPEG/PNG). CSP sandbox tetap dipakai saat inline; viewer PDF Chrome tetap jalan.
+ */
 export function sendReceipt(
   reply: FastifyReply,
   row: { dojo_name: string; created_at: Date; mime_type: string; file_data: Buffer },
+  inline = false,
 ) {
   const name = receiptFileName(row.dojo_name, row.created_at, row.mime_type);
   return reply
     .header("Content-Type", row.mime_type)
-    .header("Content-Disposition", `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+    .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
     .header("Content-Security-Policy", "sandbox; default-src 'none'")
     .header("X-Content-Type-Options", "nosniff")
     .send(row.file_data);

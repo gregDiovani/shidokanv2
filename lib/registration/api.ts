@@ -103,8 +103,6 @@ export interface Receipt {
   mime_type: string
   size_bytes: number
   created_at: string
-  /** Terisi bila pelatih menghapusnya (soft delete). Hanya muncul di tampilan panitia. */
-  deleted_at?: string | null
 }
 
 export interface Roster {

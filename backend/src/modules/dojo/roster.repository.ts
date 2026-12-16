@@ -5,10 +5,10 @@ type Db = Pool | PoolClient;
 
 /**
  * Roster + bukti transfer satu dojo. Tidak pernah mengambil kolom BYTEA di query daftar.
- * Bukti yang dihapus pelatih (soft delete) hanya ikut bila includeDeletedReceipts (tampilan panitia).
+ * Bukti yang dihapus pelatih (soft delete) tidak ikut, baik untuk pelatih maupun panitia.
  */
 export async function loadRoster(
-  db: Db, dojoRegistrationId: string, now: Date, opts: { includeDeletedReceipts?: boolean } = {},
+  db: Db, dojoRegistrationId: string, now: Date,
 ) {
   // Empat query tidak saling bergantung (semua cukup dojoRegistrationId), jadi dijalankan bersamaan:
   // waktu tunggu jadi selama query terlama, bukan jumlah keempatnya. Di Pool tiap query memakai
@@ -47,11 +47,11 @@ export async function loadRoster(
       [dojoRegistrationId],
     ),
     db.query(
-      `SELECT id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at, deleted_at
+      `SELECT id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at
          FROM payments
-        WHERE dojo_registration_id = $1 AND ($2::boolean OR deleted_at IS NULL)
+        WHERE dojo_registration_id = $1 AND deleted_at IS NULL
         ORDER BY created_at, id`,
-      [dojoRegistrationId, opts.includeDeletedReceipts ?? false],
+      [dojoRegistrationId],
     ),
   ]);
   const r = reg.rows[0];

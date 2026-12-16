@@ -11,6 +11,7 @@ import { Badge, Btn, DisciplineBadge, Eyebrow, LoadingScreen, Modal, Notice, Sta
 import PanitiaShell, { useAdminRole } from '@/components/registration/PanitiaShell'
 import AccessCodeNotice from '@/components/registration/AccessCodeNotice'
 import ContactForm from '@/components/registration/ContactForm'
+import { ReceiptLink } from '@/components/registration/ReceiptViewer'
 
 export default function PanitiaDojoPage() {
   return (
@@ -186,16 +187,11 @@ function DojoDetail() {
           ) : (
             <ul className="divide-y rounded-lg border bg-card">
               {roster.receipts.map((r) => (
-                <li key={r.id} className={`flex items-center gap-3 px-4 py-3 text-sm ${r.deleted_at ? 'opacity-60' : ''}`}>
-                  <FileText size={18} className={`shrink-0 ${r.deleted_at ? 'text-muted-foreground' : 'text-crimson'}`} />
+                <li key={r.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                  <FileText size={18} className="shrink-0 text-crimson" />
                   <div className="min-w-0 flex-1">
-                    <p className={`truncate ${r.deleted_at ? 'line-through' : ''}`}>{r.file_name}</p>
+                    <ReceiptLink receipt={r} url={`${API_BASE}/admin/payments/${r.id}/content`} />
                     <p className="text-xs text-muted-foreground">{formatSize(r.size_bytes)} · {formatDeadline(r.created_at, lang)}</p>
-                    {r.deleted_at && (
-                      <p className="mt-1 text-xs font-semibold text-crimson">
-                        {tr('Dihapus pelatih', 'Deleted by coach')} · {formatDeadline(r.deleted_at, lang)}
-                      </p>
-                    )}
                   </div>
                   <a href={`${API_BASE}/admin/payments/${r.id}/content`} className="p-1.5 text-muted-foreground hover:text-foreground" aria-label={tr('Unduh', 'Download')}>
                     <Download size={16} />
