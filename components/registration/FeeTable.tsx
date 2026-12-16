@@ -45,6 +45,11 @@ export default function FeeTable({
     { type: PRICING_TYPE.EARLY_BIRD, note: tr(`s.d. ${ebDate}`, `until ${ebDate}`) },
     { type: PRICING_TYPE.NORMAL, note: tr(`setelah ${ebDate}`, `after ${ebDate}`) },
   ]
+  // Kolom harga yang berlaku sekarang diberi latar tipis dari header sampai baris terakhir,
+  // kolom lainnya diredupkan, supaya pelatih langsung melihat harga yang dipakai. Tutup = tidak ada sorotan.
+  const isActive = (type: number) => period.open && period.pricingType === type
+  // Netral (bukan merah) supaya sorotan halus; penanda utama tetap badge "Berlaku sekarang" di header.
+  const activeCol = 'bg-white/5 shadow-[inset_1px_0_0_rgba(255,255,255,0.08),inset_-1px_0_0_rgba(255,255,255,0.08)]'
   const cell = (count: number, type: number) => {
     const v = priceOf(count, type)
     return v != null ? rupiah(v) : '—'
@@ -67,9 +72,9 @@ export default function FeeTable({
             <tr className="border-b text-left font-display text-xs uppercase tracking-wider text-muted-foreground">
               <th className="px-4 py-3">{tr('Kategori', 'Category')}</th>
               {columns.map((c) => {
-                const active = period.open && period.pricingType === c.type
+                const active = isActive(c.type)
                 return (
-                  <th key={c.type} className={`px-4 py-3 text-right ${active ? 'text-crimson' : ''}`}>
+                  <th key={c.type} className={`px-4 py-3 text-right ${active ? `text-crimson ${activeCol}` : ''}`}>
                     <div className="flex flex-col items-end gap-1">
                       <span>{pricingTypeLabel(c.type, lang)} ({c.note})</span>
                       {active && <Badge tone="crimson">{tr('Berlaku sekarang', 'Current')}</Badge>}
@@ -84,7 +89,14 @@ export default function FeeTable({
               <tr key={r.label} className="border-t">
                 <td className="px-4 py-3">{r.label}</td>
                 {columns.map((c) => (
-                  <td key={c.type} className="px-4 py-3 text-right font-semibold tabular-nums">{cell(r.count, c.type)}</td>
+                  <td
+                    key={c.type}
+                    className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                      isActive(c.type) ? `text-foreground ${activeCol}` : period.open ? 'text-muted-foreground' : ''
+                    }`}
+                  >
+                    {cell(r.count, c.type)}
+                  </td>
                 ))}
               </tr>
             ))}
