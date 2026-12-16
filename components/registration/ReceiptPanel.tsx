@@ -5,7 +5,7 @@ import { Check, Copy, Download, FileText, Trash2, Upload } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n'
 import { api, API_BASE, errorMessage, newId, type Receipt } from '@/lib/registration/api'
 import { formatDeadline, formatSize, RECEIPT_ACCEPT, RECEIPT_MAX_BYTES, rupiah } from '@/lib/registration/format'
-import { Btn, Notice } from './ui'
+import { Btn, Modal, Notice } from './ui'
 
 interface Props {
   receipts: Receipt[]
@@ -89,6 +89,8 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [deleting, setDeleting] = useState<Receipt | null>(null)
+  const [deleteError, setDeleteError] = useState('')
   const bank = parseBank(paymentInstructions)
 
   function pickFile(file: File | undefined) {
@@ -124,15 +126,17 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
     }
   }
 
-  async function remove(r: Receipt) {
-    if (!window.confirm(tr(`Hapus bukti "${r.file_name}"?`, `Delete receipt "${r.file_name}"?`))) return
+  // Error hapus ditampilkan di dalam dialog supaya pelatih tahu bukti mana yang gagal dihapus.
+  async function confirmRemove() {
+    if (!deleting) return
     setBusy(true)
-    setError('')
+    setDeleteError('')
     try {
-      await api(`/dojo/payments/${r.id}`, { method: 'DELETE' })
+      await api(`/dojo/payments/${deleting.id}`, { method: 'DELETE' })
+      setDeleting(null)
       onChanged()
     } catch (err) {
-      setError(errorMessage(err))
+      setDeleteError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -226,7 +230,7 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
                 </a>
                 {canEdit && (
                   <button
-                    onClick={() => remove(r)}
+                    onClick={() => { setDeleteError(''); setDeleting(r) }}
                     disabled={busy}
                     className="p-1.5 text-muted-foreground transition-colors hover:text-crimson disabled:opacity-50"
                     aria-label={tr('Hapus', 'Delete')}
@@ -284,6 +288,28 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
         )}
         {error && <Notice tone="error" className="mt-3">{error}</Notice>}
       </div>
+
+      <Modal open={deleting !== null} onClose={() => setDeleting(null)} title={tr('Hapus Bukti Transfer', 'Delete Receipt')}>
+        <p className="mb-4 text-sm text-muted-foreground">
+          {tr('Hapus bukti transfer ini dari daftar? Tindakan ini tidak bisa dibatalkan.', 'Remove this receipt from the list? This cannot be undone.')}
+        </p>
+        {deleting && (
+          <div className="mb-6 flex items-center gap-3 rounded-md border px-4 py-3 text-sm">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-crimson/10 text-crimson">
+              <FileText size={16} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-foreground">{deleting.file_name}</p>
+              <p className="text-xs text-muted-foreground">{formatSize(deleting.size_bytes)} · {formatDeadline(deleting.created_at, lang)}</p>
+            </div>
+          </div>
+        )}
+        {deleteError && <Notice tone="error" className="mb-4">{deleteError}</Notice>}
+        <div className="flex justify-end gap-3">
+          <Btn variant="ghost" onClick={() => setDeleting(null)} disabled={busy}>{tr('Batal', 'Cancel')}</Btn>
+          <Btn variant="primary" onClick={confirmRemove} loading={busy}>{tr('Hapus', 'Delete')}</Btn>
+        </div>
+      </Modal>
     </div>
   )
 }
