@@ -7,12 +7,22 @@ import { currentPeriod } from "../../lib/domain";
 
 export interface ReceiptUpload { id: string; fileName: string; mime: string; data: Buffer }
 
-/** Header unduhan privat: tidak di-cache, tidak dieksekusi browser. */
-export function sendReceipt(reply: FastifyReply, row: { file_name: string; mime_type: string; file_data: Buffer }) {
+/** ?inline=1 menampilkan bukti di browser alih-alih mengunduh. */
+export const receiptQuery = {
+  type: "object", additionalProperties: false, properties: { inline: { type: "string", enum: ["1"] } },
+} as const;
+
+/**
+ * Header bukti privat: tidak di-cache, tidak dieksekusi browser. Isi file sudah dicek magic byte
+ * (hanya PDF/JPEG/PNG). CSP sandbox tetap dipakai saat inline; viewer PDF Chrome tetap jalan.
+ */
+export function sendReceipt(
+  reply: FastifyReply, row: { file_name: string; mime_type: string; file_data: Buffer }, inline = false,
+) {
   const asciiName = row.file_name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "");
   return reply
     .header("Content-Type", row.mime_type)
-    .header("Content-Disposition", `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.file_name)}`)
+    .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(row.file_name)}`)
     .header("Content-Security-Policy", "sandbox; default-src 'none'")
     .header("X-Content-Type-Options", "nosniff")
     .send(row.file_data);

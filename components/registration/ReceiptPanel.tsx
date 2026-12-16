@@ -6,6 +6,7 @@ import { useLanguage } from '@/lib/i18n'
 import { api, API_BASE, errorMessage, newId, type Receipt } from '@/lib/registration/api'
 import { formatDeadline, formatSize, RECEIPT_ACCEPT, RECEIPT_MAX_BYTES, rupiah } from '@/lib/registration/format'
 import { Btn, Notice } from './ui'
+import { ReceiptLink } from './ReceiptViewer'
 
 interface Props {
   receipts: Receipt[]
@@ -214,7 +215,7 @@ export default function ReceiptPanel({ receipts, paymentInstructions, totalFee, 
                   <FileText size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-foreground">{r.file_name}</p>
+                  <ReceiptLink receipt={r} url={`${API_BASE}/dojo/payments/${r.id}/content`} className="text-foreground" />
                   <p className="text-xs text-muted-foreground">{formatSize(r.size_bytes)} · {formatDeadline(r.created_at, lang)}</p>
                 </div>
                 <a

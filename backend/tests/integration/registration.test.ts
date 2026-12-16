@@ -196,11 +196,17 @@ describe("bukti transfer & pernyataan", () => {
     expect(dash.receipts.some((r: any) => r.id === id)).toBe(false);
     expect((await a.inject("GET", `/dojo/payments/${id}/content`)).statusCode).toBe(404);
 
-    // Panitia: terlihat dengan deleted_at, masih bisa diunduh, tapi tidak dihitung sebagai bukti.
+    // Panitia: tidak ditampilkan dan tidak dihitung, tapi file tetap tersimpan (masih bisa diunduh lewat id).
     const admin = await loginAdmin(h);
     const detail = (await admin.inject("GET", `/admin/dojo-registrations/${reg}`)).json();
-    expect(detail.receipts.find((r: any) => r.id === id)?.deleted_at).toBeTruthy();
+    expect(detail.receipts.some((r: any) => r.id === id)).toBe(false);
     expect((await admin.inject("GET", `/admin/payments/${id}/content`)).statusCode).toBe(200);
+    // Mode lihat: inline, tetap di-sandbox.
+    const view = await admin.inject("GET", `/admin/payments/${id}/content?inline=1`);
+    expect(view.headers["content-disposition"]).toMatch(/^inline;/);
+    expect(view.headers["content-security-policy"]).toBe("sandbox; default-src 'none'");
+    expect((await admin.inject("GET", `/admin/payments/${id}/content`)).headers["content-disposition"]).toMatch(/^attachment;/);
+    expect((await admin.inject("GET", `/admin/payments/${id}/content?inline=yes`)).statusCode).toBe(400);
     const live = await count(
       `SELECT count(*) AS n FROM payments WHERE dojo_registration_id = $1 AND deleted_at IS NULL`, [reg],
     );

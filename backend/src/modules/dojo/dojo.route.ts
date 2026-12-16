@@ -5,7 +5,7 @@ import { AppError, badRequest } from "../../lib/errors";
 import { detectReceiptMime, sanitizeFileName } from "../../lib/domain";
 import { authenticate } from "../auth/auth.guard";
 import { AthleteService } from "./athlete.service";
-import { PaymentService, sendReceipt } from "./payment.service";
+import { PaymentService, receiptQuery, sendReceipt } from "./payment.service";
 import { contactBodySchema, updateDojoContact } from "./contact";
 import { loadRoster } from "./roster.repository";
 import { acceptDeclarationsSchema, createAthleteSchema, deleteAthleteSchema, idParam, quoteAthleteSchema, updateAthleteSchema } from "./dojo.schema";
@@ -81,8 +81,8 @@ export default async function dojoRoutes(app: FastifyInstance, opts: { deps: App
     return payments.remove(session(req), id);
   });
 
-  app.get("/payments/:id/content", { schema: { params: idParam } }, async (req, reply) => {
+  app.get("/payments/:id/content", { schema: { params: idParam, querystring: receiptQuery } }, async (req, reply) => {
     const { id } = req.params as { id: string };
-    return sendReceipt(reply, await payments.content(session(req), id));
+    return sendReceipt(reply, await payments.content(session(req), id), (req.query as { inline?: string }).inline === "1");
   });
 }
