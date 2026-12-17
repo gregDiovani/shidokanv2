@@ -110,24 +110,25 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     const { id } = req.params as { id: string };
     const body = req.body as { pricing_package_id: string; version: number };
     return withTransaction(deps.pool, async (client) => {
-      const a = await client.query(
+      const athleteResult = await client.query(
         `SELECT a.id, a.event_id, a.dojo_registration_id, a.version,
                 (SELECT count(*) FROM athlete_categories ac WHERE ac.athlete_id = a.id)::int AS category_count
            FROM athletes a WHERE a.id = $1`,
         [id],
       );
-      const athlete = a.rows[0];
+      const athlete = athleteResult.rows[0];
       if (!athlete) throw notFound("Atlet tidak ditemukan");
       await client.query(`SELECT id FROM events WHERE id = $1 FOR SHARE`, [athlete.event_id]);
       await client.query(`SELECT id FROM dojo_registrations WHERE id = $1 FOR UPDATE`, [athlete.dojo_registration_id]);
       const locked = await client.query(`SELECT version FROM athletes WHERE id = $1 FOR UPDATE`, [id]);
       if (locked.rows[0].version !== body.version) throw conflict("STALE_VERSION", "Data atlet sudah berubah");
-      const p = await client.query(
+      const packageResult = await client.query(
         `SELECT id, category_count FROM event_pricing_packages WHERE id = $1 AND event_id = $2`,
         [body.pricing_package_id, athlete.event_id],
       );
-      if (!p.rows[0]) throw badRequest("INVALID_PACKAGE", "Paket bukan milik event ini");
-      if (p.rows[0].category_count !== athlete.category_count) {
+      const pricingPackage = packageResult.rows[0];
+      if (!pricingPackage) throw badRequest("INVALID_PACKAGE", "Paket bukan milik event ini");
+      if (pricingPackage.category_count !== athlete.category_count) {
         throw badRequest("PACKAGE_COUNT_MISMATCH", "Jumlah kategori paket harus sama dengan disiplin atlet");
       }
       const { rows } = await client.query(
@@ -152,26 +153,26 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     const { id } = req.params as { id: string };
     const body = req.body as { event_class_id: string; athlete_version: number };
     return withTransaction(deps.pool, async (client) => {
-      const r = await client.query(
+      const entryResult = await client.query(
         `SELECT ac.athlete_id, ac.event_category_id, a.event_id, a.dojo_registration_id
            FROM athlete_categories ac JOIN athletes a ON a.id = ac.athlete_id WHERE ac.id = $1`,
         [id],
       );
-      const row = r.rows[0];
-      if (!row) throw notFound();
-      await client.query(`SELECT id FROM events WHERE id = $1 FOR SHARE`, [row.event_id]);
-      await client.query(`SELECT id FROM dojo_registrations WHERE id = $1 FOR UPDATE`, [row.dojo_registration_id]);
-      const locked = await client.query(`SELECT version FROM athletes WHERE id = $1 FOR UPDATE`, [row.athlete_id]);
+      const entry = entryResult.rows[0];
+      if (!entry) throw notFound();
+      await client.query(`SELECT id FROM events WHERE id = $1 FOR SHARE`, [entry.event_id]);
+      await client.query(`SELECT id FROM dojo_registrations WHERE id = $1 FOR UPDATE`, [entry.dojo_registration_id]);
+      const locked = await client.query(`SELECT version FROM athletes WHERE id = $1 FOR UPDATE`, [entry.athlete_id]);
       if (locked.rows[0].version !== body.athlete_version) throw conflict("STALE_VERSION", "Data atlet sudah berubah");
-      const k = await client.query(
+      const classResult = await client.query(
         `SELECT id FROM event_classes WHERE id = $1 AND event_category_id = $2 AND is_active`,
-        [body.event_class_id, row.event_category_id],
+        [body.event_class_id, entry.event_category_id],
       );
-      if (!k.rows[0]) throw badRequest("INVALID_CLASS", "Kelas harus dari disiplin yang sama");
+      if (!classResult.rows[0]) throw badRequest("INVALID_CLASS", "Kelas harus dari disiplin yang sama");
       await client.query(`UPDATE athlete_categories SET event_class_id = $2 WHERE id = $1`, [id, body.event_class_id]);
       const { rows } = await client.query(
         `UPDATE athletes SET version = version + 1 WHERE id = $1 RETURNING id, version`,
-        [row.athlete_id],
+        [entry.athlete_id],
       );
       return { athlete_category_id: id, event_class_id: body.event_class_id, athlete: rows[0] };
     });
@@ -188,24 +189,26 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
   }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const { dojo_registration_id: only } = req.query as { dojo_registration_id?: string };
-    const ev = await deps.pool.query(`SELECT slug FROM events WHERE id = $1`, [id]);
-    if (!ev.rows[0]) throw notFound();
+    const eventResult = await deps.pool.query(`SELECT slug FROM events WHERE id = $1`, [id]);
+    const event = eventResult.rows[0];
+    if (!event) throw notFound();
     let suffix = "pendaftaran";
     if (only) {
       // Excel satu dojo (dari halaman detail dojo). Dojo harus milik event ini.
-      const dr = await deps.pool.query(
+      const dojoRegResult = await deps.pool.query(
         `SELECT d.dojo_code FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
           WHERE dr.id = $1 AND dr.event_id = $2`,
         [only, id],
       );
-      if (!dr.rows[0]) throw notFound("Dojo tidak terdaftar di event ini");
+      const dojoReg = dojoRegResult.rows[0];
+      if (!dojoReg) throw notFound("Dojo tidak terdaftar di event ini");
       // Kode dojo dipakai di nama file: cukup huruf, angka, dan strip.
-      suffix = String(dr.rows[0].dojo_code).replace(/[^A-Za-z0-9-]+/g, "-");
+      suffix = String(dojoReg.dojo_code).replace(/[^A-Za-z0-9-]+/g, "-");
     }
     const buf = await buildEventReport(deps.pool, id, { dojoRegistrationId: only });
     return reply
       .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-      .header("Content-Disposition", `attachment; filename="${ev.rows[0].slug}-${suffix}.xlsx"`)
+      .header("Content-Disposition", `attachment; filename="${event.slug}-${suffix}.xlsx"`)
       .send(buf);
   });
 
@@ -226,11 +229,11 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
       },
     },
   }, async (req, reply) => {
-    const b = req.body as any;
+    const body = req.body as any;
     const { rows } = await deps.pool.query(
       `INSERT INTO dojos (id, dojo_code, name, city, coach_name, phone) VALUES ($1,$2,$3,$4,$5,$6)
        RETURNING id, dojo_code, name, city, coach_name, phone, email, is_active`,
-      [randomUUID(), b.dojo_code, b.name, b.city, b.coach_name, b.phone],
+      [randomUUID(), body.dojo_code, body.name, body.city, body.coach_name, body.phone],
     );
     return reply.code(201).send(rows[0]);
   });
@@ -257,8 +260,8 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     if (!(file.data.length >= 5 && file.data.subarray(0, 5).toString("latin1") === "%PDF-")) {
       throw new AppError(415, "UNSUPPORTED_FILE", "Hanya file PDF");
     }
-    const ev = await deps.pool.query(`SELECT 1 FROM events WHERE id = $1 AND is_active`, [id]);
-    if (!ev.rowCount) throw notFound("Event tidak ditemukan");
+    const eventResult = await deps.pool.query(`SELECT 1 FROM events WHERE id = $1 AND is_active`, [id]);
+    if (!eventResult.rowCount) throw notFound("Event tidak ditemukan");
     const fileName = sanitizeFileName(file.name, "application/pdf");
     const { rows } = await deps.pool.query(
       `INSERT INTO event_documents (id, event_id, kind, file_name, mime_type, file_data)
@@ -350,15 +353,15 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     },
   }, async (req) => {
     const { id } = req.params as { id: string };
-    const b = req.body as { price?: number; includes_tshirt?: boolean };
+    const body = req.body as { price?: number; includes_tshirt?: boolean };
     return withTransaction(deps.pool, async (client) => {
-      const p = await client.query(`SELECT event_id FROM event_pricing_packages WHERE id = $1`, [id]);
-      if (!p.rows[0]) throw notFound();
-      await assertBeforeOpening(client, p.rows[0].event_id);
+      const pricingPackage = (await client.query(`SELECT event_id FROM event_pricing_packages WHERE id = $1`, [id])).rows[0];
+      if (!pricingPackage) throw notFound();
+      await assertBeforeOpening(client, pricingPackage.event_id);
       const { rows } = await client.query(
         `UPDATE event_pricing_packages SET price = coalesce($2, price), includes_tshirt = coalesce($3, includes_tshirt)
           WHERE id = $1 RETURNING id, pricing_type, category_count, price, includes_tshirt`,
-        [id, b.price ?? null, b.includes_tshirt ?? null],
+        [id, body.price ?? null, body.includes_tshirt ?? null],
       );
       return rows[0];
     });
@@ -380,9 +383,9 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     },
   }, async (req) => {
     const { id } = req.params as { id: string };
-    const b = req.body as Record<string, any>;
+    const body = req.body as Record<string, any>;
     return withTransaction(deps.pool, async (client) => {
-      const touchesDeadlines = ["registration_start", "registration_end", "early_bird_end"].some((k) => k in b);
+      const touchesDeadlines = ["registration_start", "registration_end", "early_bird_end"].some((field) => field in body);
       if (touchesDeadlines) await assertBeforeOpening(client, id);
       const { rows } = await client.query(
         `UPDATE events SET name = coalesce($2, name), payment_instructions = coalesce($3, payment_instructions),
@@ -390,8 +393,8 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
                 registration_end = coalesce($6, registration_end), early_bird_end = coalesce($7, early_bird_end)
           WHERE id = $1
           RETURNING id, name, slug, registration_start, registration_end, early_bird_end, payment_instructions, is_active`,
-        [id, b.name ?? null, b.payment_instructions ?? null, b.is_active ?? null,
-          b.registration_start ?? null, b.registration_end ?? null, b.early_bird_end ?? null],
+        [id, body.name ?? null, body.payment_instructions ?? null, body.is_active ?? null,
+          body.registration_start ?? null, body.registration_end ?? null, body.early_bird_end ?? null],
       );
       if (!rows[0]) throw notFound();
       return rows[0];
@@ -414,21 +417,22 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
     },
   }, async (req) => {
     const { id } = req.params as { id: string };
-    const b = req.body as Record<string, any>;
+    const body = req.body as Record<string, any>;
     return withTransaction(deps.pool, async (client) => {
-      const k = await client.query(
+      const classResult = await client.query(
         `SELECT c.event_id FROM event_classes k JOIN event_categories c ON c.id = k.event_category_id WHERE k.id = $1`,
         [id],
       );
-      if (!k.rows[0]) throw notFound();
-      await assertBeforeOpening(client, k.rows[0].event_id);
+      const eventClass = classResult.rows[0];
+      if (!eventClass) throw notFound();
+      await assertBeforeOpening(client, eventClass.event_id);
       const { rows } = await client.query(
         `UPDATE event_classes SET name = coalesce($2, name),
                 min_weight = CASE WHEN $3::boolean THEN $4::numeric ELSE min_weight END,
                 max_weight = CASE WHEN $5::boolean THEN $6::numeric ELSE max_weight END,
                 is_active = coalesce($7, is_active)
           WHERE id = $1 RETURNING id, code, name, min_weight, max_weight, is_active`,
-        [id, b.name ?? null, "min_weight" in b, b.min_weight ?? null, "max_weight" in b, b.max_weight ?? null, b.is_active ?? null],
+        [id, body.name ?? null, "min_weight" in body, body.min_weight ?? null, "max_weight" in body, body.max_weight ?? null, body.is_active ?? null],
       );
       return rows[0];
     });

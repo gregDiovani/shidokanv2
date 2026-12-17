@@ -96,18 +96,19 @@ export function assertDeclarations(d: Declarations | undefined) {
  * Error: 404 kalau event tidak aktif/tidak ada, atau akses dojo dimatikan (access_enabled = false).
  */
 async function lockEventAndDojo(deps: AppDeps, client: PoolClient, s: DojoSession): Promise<LockedContext> {
-  const ev = await client.query(
+  const eventResult = await client.query(
     `SELECT id, registration_start, registration_end, early_bird_end, age_reference_date, is_active
        FROM events WHERE id = $1 FOR SHARE`,
     [s.event_id],
   );
-  const event = ev.rows[0];
+  const event = eventResult.rows[0];
   if (!event || !event.is_active) throw notFound("Event tidak ditemukan");
-  const dr = await client.query(
+  const dojoRegResult = await client.query(
     `SELECT id FROM dojo_registrations WHERE id = $1 AND event_id = $2 AND access_enabled FOR UPDATE`,
     [s.dojo_registration_id, s.event_id],
   );
-  if (!dr.rows[0]) throw notFound("Pendaftaran dojo tidak ditemukan");
+  const dojoReg = dojoRegResult.rows[0];
+  if (!dojoReg) throw notFound("Pendaftaran dojo tidak ditemukan");
   const now = await deps.clock.now(client);
   return { event, now };
 }
@@ -178,8 +179,9 @@ async function findPackage(client: PoolClient, eventId: string, type: PricingTyp
        FROM event_pricing_packages WHERE event_id = $1 AND pricing_type = $2 AND category_count = $3`,
     [eventId, type, count],
   );
-  if (!rows[0]) throw new AppError(500, "PACKAGE_MISSING", "Paket harga event belum lengkap");
-  return rows[0];
+  const pricingPackage = rows[0];
+  if (!pricingPackage) throw new AppError(500, "PACKAGE_MISSING", "Paket harga event belum lengkap");
+  return pricingPackage;
 }
 
 /** Nama atlet disimpan huruf kapital dengan spasi dirapikan, supaya seragam di daftar, Excel, dan bagan. */
@@ -222,18 +224,19 @@ interface LoadedAthlete {
  * Keluaran: objek mentah dari DB, atau null kalau id tidak ada. Tidak memfilter per dojo.
  */
 async function loadAthlete(client: PoolClient, id: string): Promise<LoadedAthlete | null> {
-  const a = await client.query(
+  const athleteResult = await client.query(
     `SELECT a.*, p.pricing_type, p.price, p.category_count, p.includes_tshirt
        FROM athletes a JOIN event_pricing_packages p ON p.id = a.pricing_package_id
       WHERE a.id = $1`,
     [id],
   );
-  if (!a.rows[0]) return null;
-  const c = await client.query(
+  const athleteRow = athleteResult.rows[0];
+  if (!athleteRow) return null;
+  const categoryResult = await client.query(
     `SELECT id, event_category_id, event_class_id FROM athlete_categories WHERE athlete_id = $1`,
     [id],
   );
-  return { ...a.rows[0], categories: c.rows as { id: string; event_category_id: string; event_class_id: string }[] };
+  return { ...athleteRow, categories: categoryResult.rows as { id: string; event_category_id: string; event_class_id: string }[] };
 }
 
 /**
@@ -364,8 +367,9 @@ export class AthleteService {
         `SELECT id, version FROM athletes WHERE id = $1 AND dojo_registration_id = $2 FOR UPDATE`,
         [athleteId, s.dojo_registration_id],
       );
-      if (!lock.rows[0]) throw notFound("Atlet tidak ditemukan");
-      if (lock.rows[0].version !== input.version) {
+      const lockedAthlete = lock.rows[0];
+      if (!lockedAthlete) throw notFound("Atlet tidak ditemukan");
+      if (lockedAthlete.version !== input.version) {
         throw conflict("STALE_VERSION", "Data atlet sudah berubah, muat ulang sebelum menyimpan");
       }
       const currentType = openPricingType(ctx);
@@ -452,8 +456,9 @@ export class AthleteService {
         `SELECT version FROM athletes WHERE id = $1 AND dojo_registration_id = $2 FOR UPDATE`,
         [athleteId, s.dojo_registration_id],
       );
-      if (!lock.rows[0]) throw notFound("Atlet tidak ditemukan");
-      if (lock.rows[0].version !== version) {
+      const lockedAthlete = lock.rows[0];
+      if (!lockedAthlete) throw notFound("Atlet tidak ditemukan");
+      if (lockedAthlete.version !== version) {
         throw conflict("STALE_VERSION", "Data atlet sudah berubah, muat ulang sebelum menghapus");
       }
       openPricingType(ctx);

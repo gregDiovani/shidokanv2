@@ -19,12 +19,12 @@ export type RegistrationPeriod =
  * Early Bird berakhir tepat di early_bird_end; pendaftaran tutup tepat di registration_end.
  */
 export function currentPeriod(event: EventWindow, now: Date): RegistrationPeriod {
-  const t = now.getTime();
-  if (t < event.registration_start.getTime()) return { open: false, reason: "NOT_OPEN" };
-  if (t >= event.registration_end.getTime()) return { open: false, reason: "CLOSED" };
+  const nowMs = now.getTime();
+  if (nowMs < event.registration_start.getTime()) return { open: false, reason: "NOT_OPEN" };
+  if (nowMs >= event.registration_end.getTime()) return { open: false, reason: "CLOSED" };
   return {
     open: true,
-    pricingType: t < event.early_bird_end.getTime() ? PRICING_TYPE.EARLY_BIRD : PRICING_TYPE.NORMAL,
+    pricingType: nowMs < event.early_bird_end.getTime() ? PRICING_TYPE.EARLY_BIRD : PRICING_TYPE.NORMAL,
   };
 }
 
@@ -39,9 +39,9 @@ export function decidePricingType(
   newCategoryIds: readonly string[],
   currentType: PricingType,
 ): PricingType {
-  const old = new Set(oldCategoryIds);
-  const added = newCategoryIds.some((id) => !old.has(id));
-  return added ? currentType : oldPricingType;
+  const oldCategorySet = new Set(oldCategoryIds);
+  const hasNewDiscipline = newCategoryIds.some((id) => !oldCategorySet.has(id));
+  return hasNewDiscipline ? currentType : oldPricingType;
 }
 
 /** Usia penuh pada tanggal acuan; dihitung dari string tanggal agar bebas zona waktu. */
@@ -55,8 +55,8 @@ export function ageOn(birthDate: string, referenceDate: string): number {
 
 export function isValidDateString(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 export interface ClassRule {
@@ -106,11 +106,11 @@ const WIB_PARTS = new Intl.DateTimeFormat("en-CA", {
  * ikut seragam dan nama asli upload tetap ada di DB sebagai jejak bila ada sengketa.
  */
 export function receiptFileName(dojoName: string, uploadedAt: Date, mime: string): string {
-  const p = Object.fromEntries(WIB_PARTS.formatToParts(uploadedAt).map((x) => [x.type, x.value]));
+  const parts = Object.fromEntries(WIB_PARTS.formatToParts(uploadedAt).map((x) => [x.type, x.value]));
   // Hanya huruf/angka ASCII: aman di semua OS dan tidak perlu di-escape di header.
   const dojo = dojoName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+/, "").slice(0, 60).replace(/_+$/, "") || "Dojo";
   // Ekstensi dari mime hasil deteksi signature, bukan dari nama upload yang bisa tidak sesuai isi.
   const ext = mime === "application/pdf" ? "pdf" : mime === "image/png" ? "png" : "jpg";
-  return `bukti_transfer_${dojo}_${p.year}-${p.month}-${p.day}_${p.hour}${p.minute}.${ext}`;
+  return `bukti_transfer_${dojo}_${parts.year}-${parts.month}-${parts.day}_${parts.hour}${parts.minute}.${ext}`;
 }
