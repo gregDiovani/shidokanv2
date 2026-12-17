@@ -22,9 +22,8 @@ const DEMO: Record<string, DemoAthlete[]> = {
 runScript(async () => {
   const { env, pool } = await openVerifiedPool();
   if (env.APP_ENV === "production") throw new Error("Seed demo dilarang di production");
-  const ev = await pool.query(`SELECT id FROM events WHERE slug = 'samurai-dream-cup-ii-2027'`);
-  if (!ev.rows[0]) throw new Error("Jalankan seed master dulu");
-  const eventId = ev.rows[0].id;
+  const eventId = (await pool.query(`SELECT id FROM events WHERE slug = 'samurai-dream-cup-ii-2027'`)).rows[0]?.id;
+  if (!eventId) throw new Error("Jalankan seed master dulu");
 
   let added = 0;
   await withTransaction(pool, async (c) => {
@@ -55,16 +54,16 @@ runScript(async () => {
           [athleteId, eventId, regId, name, birth, gender, weight, pkg.rows[0].id],
         );
         for (const [catCode, classCode] of classes) {
-          const k = await c.query(
+          const cls = await c.query(
             `SELECT c.id AS category_id, k.id AS class_id
                FROM event_classes k JOIN event_categories c ON c.id = k.event_category_id
               WHERE c.event_id = $1 AND c.code = $2 AND k.code = $3`,
             [eventId, catCode, classCode],
           );
-          if (!k.rows[0]) throw new Error(`Kelas ${catCode}/${classCode} tidak ditemukan`);
+          if (!cls.rows[0]) throw new Error(`Kelas ${catCode}/${classCode} tidak ditemukan`);
           await c.query(
             `INSERT INTO athlete_categories (id, athlete_id, event_category_id, event_class_id) VALUES ($1,$2,$3,$4)`,
-            [randomUUID(), athleteId, k.rows[0].category_id, k.rows[0].class_id],
+            [randomUUID(), athleteId, cls.rows[0].category_id, cls.rows[0].class_id],
           );
         }
         added += 1;

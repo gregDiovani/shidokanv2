@@ -11,13 +11,13 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
     schema: { params: { type: "object", required: ["slug"], properties: { slug: { type: "string", maxLength: 150 } } } },
   }, async (req) => {
     const { slug } = req.params as { slug: string };
-    const ev = await deps.pool.query(
+    const eventResult = await deps.pool.query(
       `SELECT id, name, slug, event_date, registration_start, registration_end, early_bird_end,
               age_reference_date, payment_instructions
          FROM events WHERE slug = $1 AND is_active`,
       [slug],
     );
-    const event = ev.rows[0];
+    const event = eventResult.rows[0];
     if (!event) throw notFound("Event tidak ditemukan");
 
     const [cats, classes, packages, dojos, handbook] = await Promise.all([
@@ -74,8 +74,8 @@ export default async function publicRoutes(app: FastifyInstance, opts: { deps: A
     const hit = statsCache.get(slug);
     if (hit && Date.now() - hit.at < STATS_TTL_MS) return hit.body;
 
-    const ev = await deps.pool.query(`SELECT id FROM events WHERE slug = $1 AND is_active`, [slug]);
-    const eventId = ev.rows[0]?.id;
+    const eventResult = await deps.pool.query(`SELECT id FROM events WHERE slug = $1 AND is_active`, [slug]);
+    const eventId = eventResult.rows[0]?.id;
     // Event tidak ada tidak di-cache, jadi slug acak tidak bisa memenuhi memori.
     if (!eventId) throw notFound("Event tidak ditemukan");
 

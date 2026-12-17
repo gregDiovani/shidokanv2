@@ -74,8 +74,8 @@ export async function seedOfficialDojos(
           WHERE id = $1`,
         [dojoId, name, contact?.city ?? null, contact?.coach_name ?? null, contact?.phone ?? null],
       );
-      const r = existing.rows[0];
-      contactMissing = !contact && [r.city, r.coach_name, r.phone].includes(UNKNOWN);
+      const oldDojo = existing.rows[0];
+      contactMissing = !contact && [oldDojo.city, oldDojo.coach_name, oldDojo.phone].includes(UNKNOWN);
     }
 
     const accessCode = opts.accessCodeFor(code, name);
