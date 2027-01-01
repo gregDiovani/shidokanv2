@@ -16,8 +16,8 @@ const DOJO_SHORT: Record<string, string> = {
 export function dojoShortName(dojoCode: string | null | undefined, name: string): string {
   const known = dojoCode ? DOJO_SHORT[dojoCode] : undefined;
   if (known) return known;
-  const s = name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, SHORT_MAX);
-  return s || "DOJO";
+  const short = name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, SHORT_MAX);
+  return short || "DOJO";
 }
 
 /** "samurai-dream-cup-ii-2027" -> "SDC27": inisial kata (angka romawi dilewati) + 2 digit tahun. */

@@ -53,11 +53,11 @@ export async function buildEventReport(
     [eventId, only],
   );
 
-  const wb = new ExcelJS.Workbook();
+  const workbook = new ExcelJS.Workbook();
   // Sheet pertama = yang terbuka saat file dibuka: daftar peserta siap cetak untuk timbang badan.
-  await addWeighInSheet(wb, pool, eventId, only);
-  const s1 = wb.addWorksheet("Atlet");
-  s1.columns = [
+  await addWeighInSheet(workbook, pool, eventId, only);
+  const athleteSheet = workbook.addWorksheet("Atlet");
+  athleteSheet.columns = [
     { header: "Dojo", key: "dojo", width: 28 }, { header: "Kota", key: "city", width: 16 },
     { header: "Nama", key: "full_name", width: 28 }, { header: "Tgl lahir", key: "birth_date", width: 12 },
     { header: "Gender", key: "gender", width: 10 }, { header: "Berat (kg)", key: "weight", width: 10 },
@@ -67,21 +67,21 @@ export async function buildEventReport(
     { header: "Jml kategori", key: "category_count", width: 12 }, { header: "Biaya (IDR)", key: "price", width: 14 },
     { header: "Didaftarkan (WIB)", key: "created_at", width: 22 },
   ];
-  for (const a of athletes.rows) {
-    s1.addRow({
-      ...a, gender: genderName(a.gender), tier: tierName(a.pricing_type), created_at: wib(a.created_at),
+  for (const athlete of athletes.rows) {
+    athleteSheet.addRow({
+      ...athlete, gender: genderName(athlete.gender), tier: tierName(athlete.pricing_type), created_at: wib(athlete.created_at),
     });
   }
-  const s2 = wb.addWorksheet("Kelas");
-  s2.columns = [
+  const classSheet = workbook.addWorksheet("Kelas");
+  classSheet.columns = [
     { header: "Disiplin", key: "discipline", width: 14 }, { header: "Kode", key: "class_code", width: 8 },
     { header: "Kelas", key: "class_name", width: 14 }, { header: "Gender kelas", key: "gender", width: 12 },
     { header: "Dojo", key: "dojo", width: 28 }, { header: "Atlet", key: "full_name", width: 28 },
     { header: "Tgl lahir", key: "birth_date", width: 12 }, { header: "Berat (kg)", key: "weight", width: 10 },
   ];
-  for (const r of classRows.rows) s2.addRow({ ...r, gender: genderName(r.gender) });
-  const s3 = wb.addWorksheet("Dojo");
-  s3.columns = [
+  for (const entry of classRows.rows) classSheet.addRow({ ...entry, gender: genderName(entry.gender) });
+  const dojoSheet = workbook.addWorksheet("Dojo");
+  dojoSheet.columns = [
     { header: "Kode", key: "dojo_code", width: 12 }, { header: "Dojo", key: "name", width: 28 },
     { header: "Kota", key: "city", width: 16 }, { header: "Pelatih", key: "coach_name", width: 22 },
     { header: "Telepon", key: "phone", width: 16 }, { header: "Email", key: "email", width: 24 },
@@ -90,15 +90,15 @@ export async function buildEventReport(
     { header: "Jml bukti transfer", key: "receipts", width: 18 },
     { header: "Pernyataan disetujui (WIB)", key: "declarations_accepted_at", width: 24 },
   ];
-  for (const d of dojos.rows) s3.addRow({ ...d, declarations_accepted_at: wib(d.declarations_accepted_at) });
-  for (const s of [s1, s2, s3]) {
-    s.getRow(1).font = { bold: true };
+  for (const dojo of dojos.rows) dojoSheet.addRow({ ...dojo, declarations_accepted_at: wib(dojo.declarations_accepted_at) });
+  for (const sheet of [athleteSheet, classSheet, dojoSheet]) {
+    sheet.getRow(1).font = { bold: true };
     // Panah filter Excel di header (mis. saring kolom Dojo) + header tetap terlihat saat scroll.
-    s.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: s.columnCount } };
-    s.views = [{ state: "frozen", ySplit: 1 }];
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } };
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
   }
 
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
 /** "-75" -> "−75 kg"; "Open"/nama non-berat apa adanya. */
@@ -109,8 +109,8 @@ const weightClassLabel = (name: string) => (/^[-+]\d/.test(name) ? `${name.repla
  * Atlet multi-disiplin cukup ditimbang sekali; "Batas maks" = batas atas kelas berat terkecil yang diikuti.
  * Kelas berat lebih tinggi boleh, jadi hanya batas atas yang dicek. Penyesuaian kelas dilakukan panitia di sistem.
  */
-async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string, only: string | null) {
-  const ev = await pool.query(`SELECT name, age_reference_date FROM events WHERE id = $1`, [eventId]);
+async function addWeighInSheet(workbook: ExcelJS.Workbook, pool: Pool, eventId: string, only: string | null) {
+  const event = (await pool.query(`SELECT name, age_reference_date FROM events WHERE id = $1`, [eventId])).rows[0];
   const { rows } = await pool.query(
     `SELECT d.name AS dojo, d.city, a.full_name, a.birth_date, a.gender, a.weight,
             string_agg(c.name || ' ' || k.name, '|' ORDER BY c.code) AS classes,
@@ -127,7 +127,7 @@ async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string
     [eventId, only],
   );
 
-  const s = wb.addWorksheet("Daftar Peserta", {
+  const sheet = workbook.addWorksheet("Daftar Peserta", {
     pageSetup: {
       orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
       margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
@@ -143,17 +143,17 @@ async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string
     { header: "Berat timbang (kg)", width: 14 }, { header: "Sesuai?", width: 9 },
     { header: "Paraf", width: 10 }, { header: "Catatan", width: 26 },
   ];
-  s.columns = columns.map((c) => ({ width: c.width }));
+  sheet.columns = columns.map((c) => ({ width: c.width }));
 
-  s.mergeCells(1, 1, 1, columns.length);
-  s.getCell(1, 1).value = `DAFTAR PESERTA & TIMBANG BADAN · ${ev.rows[0]?.name ?? ""}`;
-  s.getCell(1, 1).font = { bold: true, size: 14 };
-  s.mergeCells(2, 1, 2, columns.length);
-  s.getCell(2, 1).value =
+  sheet.mergeCells(1, 1, 1, columns.length);
+  sheet.getCell(1, 1).value = `DAFTAR PESERTA & TIMBANG BADAN · ${event?.name ?? ""}`;
+  sheet.getCell(1, 1).font = { bold: true, size: 14 };
+  sheet.mergeCells(2, 1, 2, columns.length);
+  sheet.getCell(2, 1).value =
     "Ketik berat timbang -> kolom Sesuai? terisi otomatis (Ya bila <= Batas maks). Kelas berat lebih tinggi boleh. Bila Tidak, catat kelas baru lalu ubah di sistem panitia.";
-  s.getCell(2, 1).font = { italic: true, size: 9, color: { argb: "FF555555" } };
+  sheet.getCell(2, 1).font = { italic: true, size: 9, color: { argb: "FF555555" } };
 
-  const header = s.getRow(3);
+  const header = sheet.getRow(3);
   header.values = columns.map((c) => c.header);
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
@@ -162,35 +162,35 @@ async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string
 
   const thin = { style: "thin" as const, color: { argb: "FF999999" } };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
-  const refDate = ev.rows[0]?.age_reference_date as string;
+  const refDate = event?.age_reference_date as string;
 
   let currentDojo: string | null = null;
   let no = 0;
-  for (const r of rows) {
-    if (r.dojo !== currentDojo) {
-      currentDojo = r.dojo;
-      const count = rows.filter((x) => x.dojo === r.dojo).length;
-      const city = r.city && r.city.trim() !== "-" ? ` · ${r.city}` : "";
-      const g = s.addRow([`${r.dojo}${city} (${count} atlet)`]);
-      s.mergeCells(g.number, 1, g.number, columns.length);
-      g.font = { bold: true };
-      g.getCell(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDEDED" } };
-      g.getCell(1).border = border;
+  for (const athlete of rows) {
+    if (athlete.dojo !== currentDojo) {
+      currentDojo = athlete.dojo;
+      const count = rows.filter((x) => x.dojo === athlete.dojo).length;
+      const city = athlete.city && athlete.city.trim() !== "-" ? ` · ${athlete.city}` : "";
+      const dojoRow = sheet.addRow([`${athlete.dojo}${city} (${count} atlet)`]);
+      sheet.mergeCells(dojoRow.number, 1, dojoRow.number, columns.length);
+      dojoRow.font = { bold: true };
+      dojoRow.getCell(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDEDED" } };
+      dojoRow.getCell(1).border = border;
     }
     no += 1;
-    const classes = String(r.classes).split("|").map((c: string) => {
+    const classes = String(athlete.classes).split("|").map((c: string) => {
       const [discipline, ...rest] = c.split(" ");
       return `${discipline} ${weightClassLabel(rest.join(" "))}`;
     }).join(", ");
-    const row = s.addRow([
-      no, r.full_name, genderName(r.gender), refDate ? ageOn(r.birth_date, refDate) : "",
-      classes, r.max_weight ?? "Bebas", r.weight, null, null, "", "",
+    const row = sheet.addRow([
+      no, athlete.full_name, genderName(athlete.gender), refDate ? ageOn(athlete.birth_date, refDate) : "",
+      classes, athlete.max_weight ?? "Bebas", athlete.weight, null, null, "", "",
     ]);
-    const n = row.number;
+    const rowNo = row.number;
     // Sesuai? dihitung otomatis dari berat timbang (H) vs batas maks (F); kosong selama belum ditimbang,
     // jadi lembar cetak tetap bisa diisi tangan.
     row.getCell(9).value = {
-      formula: `IF(H${n}="","",IF(F${n}="Bebas","Ya",IF(H${n}<=F${n},"Ya","Tidak")))`,
+      formula: `IF(H${rowNo}="","",IF(F${rowNo}="Bebas","Ya",IF(H${rowNo}<=F${rowNo},"Ya","Tidak")))`,
     } as ExcelJS.CellFormulaValue;
     // Berat timbang hanya menerima angka wajar supaya salah ketik (mis. "70,5kg") langsung ketahuan.
     row.getCell(8).dataValidation = {
@@ -207,8 +207,8 @@ async function addWeighInSheet(wb: ExcelJS.Workbook, pool: Pool, eventId: string
 
   // Warna otomatis kolom Sesuai?: hijau = Ya, merah = Tidak.
   if (no > 0) {
-    const ref = `I4:I${s.rowCount}`;
-    s.addConditionalFormatting({
+    const ref = `I4:I${sheet.rowCount}`;
+    sheet.addConditionalFormatting({
       ref,
       rules: [
         {

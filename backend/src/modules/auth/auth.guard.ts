@@ -46,17 +46,17 @@ async function isSessionStillValid(deps: AppDeps, session: Session): Promise<boo
           WHERE dr.id = $1 AND dr.event_id = $2 AND dr.dojo_id = $3`,
         [session.dojo_registration_id, session.event_id, session.dojo_id],
       );
-      const r = rows[0];
-      return !!r && r.access_enabled && r.dojo_active && r.event_active &&
-        r.credential_version === session.credential_version;
+      const dojoAccess = rows[0];
+      return !!dojoAccess && dojoAccess.access_enabled && dojoAccess.dojo_active && dojoAccess.event_active &&
+        dojoAccess.credential_version === session.credential_version;
     }
     const { rows } = await deps.pool.query(
       `SELECT is_active, credential_version, role FROM admin_users WHERE id = $1`,
       [session.admin_user_id],
     );
-    const r = rows[0];
-    if (!r || !r.is_active || r.credential_version !== session.credential_version) return false;
-    session.admin_role = r.role;
+    const admin = rows[0];
+    if (!admin || !admin.is_active || admin.credential_version !== session.credential_version) return false;
+    session.admin_role = admin.role;
     return true;
   } catch {
     // DB tidak bisa memastikan kredensial -> fail closed.

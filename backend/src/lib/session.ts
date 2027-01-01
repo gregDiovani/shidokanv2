@@ -34,9 +34,9 @@ export type NewSession =
 const keyFor = (token: string) => `sess:${createHash("sha256").update(token).digest("hex")}`;
 
 export function safeEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  return ab.length === bb.length && timingSafeEqual(ab, bb);
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
 export class SessionStore {
@@ -131,23 +131,23 @@ export class LoginRateLimiter {
   }
 
   async check(ip: string, account: string): Promise<LoginLimitState> {
-    const k = this.keys(ip, account);
+    const keys = this.keys(ip, account);
     try {
-      const [a, b] = await this.redis.mget(k.ip, k.account);
-      return this.state(Number(a ?? 0), Number(b ?? 0));
+      const [ipCount, accountCount] = await this.redis.mget(keys.ip, keys.account);
+      return this.state(Number(ipCount ?? 0), Number(accountCount ?? 0));
     } catch {
       throw serviceUnavailable();
     }
   }
 
   async fail(ip: string, account: string): Promise<LoginLimitState> {
-    const k = this.keys(ip, account);
+    const keys = this.keys(ip, account);
     try {
       const counts: number[] = [];
-      for (const key of [k.ip, k.account]) {
-        const n = await this.redis.incr(key);
-        if (n === 1) await this.redis.expire(key, this.windowSeconds);
-        counts.push(n);
+      for (const key of [keys.ip, keys.account]) {
+        const count = await this.redis.incr(key);
+        if (count === 1) await this.redis.expire(key, this.windowSeconds);
+        counts.push(count);
       }
       return this.state(counts[0], counts[1]);
     } catch {

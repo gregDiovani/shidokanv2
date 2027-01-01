@@ -54,9 +54,9 @@ export async function loadRoster(
       [dojoRegistrationId],
     ),
   ]);
-  const r = reg.rows[0];
+  const registration = reg.rows[0];
   // Pendaftaran tidak ada: tiga query lain sudah jalan tapi kosong; kasus langka (ID salah), tidak perlu dihemat.
-  if (!r) return null;
+  if (!registration) return null;
 
   const byAthlete = new Map<string, any[]>();
   for (const c of cats.rows) {
@@ -110,28 +110,28 @@ export async function loadRoster(
 
   return {
     event: {
-      id: r.event_id,
-      name: r.event_name,
-      slug: r.slug,
-      event_date: r.event_date,
-      registration_start: r.registration_start,
-      registration_end: r.registration_end,
-      early_bird_end: r.early_bird_end,
-      age_reference_date: r.age_reference_date,
-      payment_instructions: r.payment_instructions,
+      id: registration.event_id,
+      name: registration.event_name,
+      slug: registration.slug,
+      event_date: registration.event_date,
+      registration_start: registration.registration_start,
+      registration_end: registration.registration_end,
+      early_bird_end: registration.early_bird_end,
+      age_reference_date: registration.age_reference_date,
+      payment_instructions: registration.payment_instructions,
       server_time: now,
-      period: currentPeriod(r, now),
+      period: currentPeriod(registration, now),
     },
-    dojo: { id: r.dojo_id, dojo_code: r.dojo_code, name: r.dojo_name, city: r.city, coach_name: r.coach_name, phone: r.phone, email: r.email },
+    dojo: { id: registration.dojo_id, dojo_code: registration.dojo_code, name: registration.dojo_name, city: registration.city, coach_name: registration.coach_name, phone: registration.phone, email: registration.email },
     registration: {
-      id: r.id,
-      version: r.version,
-      access_enabled: r.access_enabled,
-      declarations_accepted_at: r.declarations_accepted_at,
+      id: registration.id,
+      version: registration.version,
+      access_enabled: registration.access_enabled,
+      declarations_accepted_at: registration.declarations_accepted_at,
     },
     athletes: athleteViews,
     // Nama tampilan seragam dengan nama unduhan; nama asli upload tidak dikirim ke klien.
-    receipts: receipts.rows.map((p) => ({ ...p, file_name: receiptFileName(r.dojo_name, p.created_at, p.mime_type) })),
+    receipts: receipts.rows.map((receipt) => ({ ...receipt, file_name: receiptFileName(registration.dojo_name, receipt.created_at, receipt.mime_type) })),
     totals: {
       athletes: athleteViews.length,
       disciplines: totalDisciplines,

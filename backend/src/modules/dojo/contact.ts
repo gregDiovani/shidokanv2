@@ -38,12 +38,12 @@ function normalize(b: ContactInput): ContactInput {
 
 /** Perbarui kontak satu dojo dan kembalikan datanya. */
 export async function updateDojoContact(pool: Pool, dojoId: string, body: ContactInput) {
-  const c = normalize(body);
+  const contact = normalize(body);
   const { rows } = await pool.query(
     `UPDATE dojos SET coach_name = $2, phone = $3, city = $4, email = $5, updated_at = NOW()
       WHERE id = $1
       RETURNING id, dojo_code, name, city, coach_name, phone, email, is_active`,
-    [dojoId, c.coach_name, c.phone, c.city, c.email],
+    [dojoId, contact.coach_name, contact.phone, contact.city, contact.email],
   );
   if (!rows[0]) throw notFound("Dojo tidak ditemukan");
   return rows[0];

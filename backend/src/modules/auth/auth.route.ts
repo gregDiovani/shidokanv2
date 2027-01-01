@@ -33,9 +33,9 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
    * site key ikut di detail error supaya frontend langsung bisa menampilkan widget.
    */
   async function guardLogin(req: FastifyRequest, account: string, token?: string) {
-    const st = await deps.loginLimiter.check(req.ip, account);
-    if (st.blocked) throw new AppError(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan salah, coba lagi 15 menit lagi");
-    if (!st.captcha || !deps.captcha) return;
+    const limitState = await deps.loginLimiter.check(req.ip, account);
+    if (limitState.blocked) throw new AppError(429, "TOO_MANY_ATTEMPTS", "Terlalu banyak percobaan salah, coba lagi 15 menit lagi");
+    if (!limitState.captcha || !deps.captcha) return;
     const details = { captcha_site_key: deps.captcha.siteKey };
     if (!token) {
       throw new AppError(403, "CAPTCHA_REQUIRED", "Selesaikan verifikasi keamanan dulu, lalu coba lagi", details);
@@ -49,9 +49,9 @@ export default async function authRoutes(app: FastifyInstance, opts: { deps: App
 
   /** Kredensial salah: hitung, lalu 401 generik (beserta site key bila mulai sekarang perlu captcha). */
   async function loginFailed(req: FastifyRequest, account: string): Promise<never> {
-    const st = await deps.loginLimiter.fail(req.ip, account);
+    const limitState = await deps.loginLimiter.fail(req.ip, account);
     const err = unauthorized();
-    if (st.captcha && deps.captcha) err.details = { captcha_site_key: deps.captcha.siteKey };
+    if (limitState.captcha && deps.captcha) err.details = { captcha_site_key: deps.captcha.siteKey };
     throw err;
   }
 

@@ -44,8 +44,8 @@ runScript(async () => {
   }
   const contacts = contactsPath ? readContacts(contactsPath) : undefined;
 
-  const ev = await pool.query(`SELECT id FROM events WHERE slug = $1`, [EVENT_SLUG]);
-  if (!ev.rows[0]) {
+  const eventId = (await pool.query(`SELECT id FROM events WHERE slug = $1`, [EVENT_SLUG])).rows[0]?.id;
+  if (!eventId) {
     await pool.end();
     throw new Error("Event belum ada, jalankan seed master dulu");
   }
@@ -54,7 +54,7 @@ runScript(async () => {
   const fd = outPath ? openSync(outPath, "wx") : null;
   let ok = false;
   try {
-    const results = await withTransaction(pool, (c) => seedOfficialDojos(c, ev.rows[0].id, {
+    const results = await withTransaction(pool, (c) => seedOfficialDojos(c, eventId, {
       contacts,
       // Local memakai kode mudah diingat; selain itu acak.
       accessCodeFor: (code, name) => (local ? `DEMO-${code}` : makeAccessCode(code, name, EVENT_SLUG)),

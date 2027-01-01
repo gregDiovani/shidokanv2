@@ -34,17 +34,18 @@ export class PaymentService {
   constructor(private deps: AppDeps) {}
 
   private async lockOpen(client: any, s: DojoSession) {
-    const ev = await client.query(
+    const eventResult = await client.query(
       `SELECT registration_start, registration_end, early_bird_end FROM events WHERE id = $1 AND is_active FOR SHARE`,
       [s.event_id],
     );
-    if (!ev.rows[0]) throw notFound("Event tidak ditemukan");
-    const dr = await client.query(
+    const event = eventResult.rows[0];
+    if (!event) throw notFound("Event tidak ditemukan");
+    const dojoRegResult = await client.query(
       `SELECT id FROM dojo_registrations WHERE id = $1 AND event_id = $2 FOR UPDATE`,
       [s.dojo_registration_id, s.event_id],
     );
-    if (!dr.rows[0]) throw notFound("Pendaftaran dojo tidak ditemukan");
-    const period = currentPeriod(ev.rows[0], await this.deps.clock.now(client));
+    if (!dojoRegResult.rows[0]) throw notFound("Pendaftaran dojo tidak ditemukan");
+    const period = currentPeriod(event, await this.deps.clock.now(client));
     if (!period.open) {
       throw new AppError(403, period.reason === "CLOSED" ? "REGISTRATION_CLOSED" : "REGISTRATION_NOT_OPEN",
         period.reason === "CLOSED" ? "Pendaftaran sudah ditutup" : "Pendaftaran belum dibuka");
@@ -56,11 +57,12 @@ export class PaymentService {
     return withTransaction(this.deps.pool, async (client) => {
       await this.lockOpen(client, s);
       // Nama dojo untuk nama tampilan bukti di respons (sama dengan yang dipakai daftar dan unduhan).
-      const dojo = await client.query(
+      const dojoResult = await client.query(
         `SELECT d.name FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id WHERE dr.id = $1`,
         [s.dojo_registration_id],
       );
-      const named = (p: { mime_type: string; created_at: Date }) => receiptFileName(dojo.rows[0].name, p.created_at, p.mime_type);
+      const named = (receipt: { mime_type: string; created_at: Date }) =>
+        receiptFileName(dojoResult.rows[0].name, receipt.created_at, receipt.mime_type);
       // Retry upload dengan UUID yang sama dan isi identik mengembalikan hasil lama.
       const existing = await client.query(
         `SELECT id, dojo_registration_id, file_name, mime_type, octet_length(file_data) AS size_bytes, created_at,
@@ -68,12 +70,12 @@ export class PaymentService {
            FROM payments WHERE id = $1`,
         [file.id, file.data],
       );
-      const e = existing.rows[0];
-      if (e) {
-        if (e.dojo_registration_id !== s.dojo_registration_id || !e.same_content) {
+      const previous = existing.rows[0];
+      if (previous) {
+        if (previous.dojo_registration_id !== s.dojo_registration_id || !previous.same_content) {
           throw conflict("IDEMPOTENCY_CONFLICT", "ID upload sudah dipakai untuk file lain");
         }
-        return { replayed: true, receipt: { id: e.id, file_name: named(e), mime_type: e.mime_type, size_bytes: e.size_bytes, created_at: e.created_at } };
+        return { replayed: true, receipt: { id: previous.id, file_name: named(previous), mime_type: previous.mime_type, size_bytes: previous.size_bytes, created_at: previous.created_at } };
       }
       const { rows } = await client.query(
         `INSERT INTO payments (id, dojo_registration_id, file_name, file_data, mime_type)
