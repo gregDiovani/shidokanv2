@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import ExcelJS from "exceljs";
 import { makeAccessCode } from "../../lib/access-code";
 import type { FastifyInstance } from "fastify";
 import type { AppDeps } from "../../types";
@@ -209,28 +210,63 @@ export default async function adminRoutes(app: FastifyInstance, opts: { deps: Ap
       .send(buf);
   });
 
+  app.get("/events/:id/access-codes.xlsx", {
+    preHandler: superadmin,
+    schema: { params: idParam },
+  }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const event = await deps.pool.query(`SELECT id FROM events WHERE id = $1`, [id]);
+    if (!event.rows[0]) throw notFound("Event tidak ditemukan");
+
+    const { rows } = await deps.pool.query(
+      `SELECT d.dojo_code, d.name, d.city, dr.access_code
+         FROM dojo_registrations dr JOIN dojos d ON d.id = dr.dojo_id
+        WHERE dr.event_id = $1 AND dr.access_enabled AND d.is_active
+        ORDER BY d.name, d.dojo_code`,
+      [id],
+    );
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Kode Akses Dojo");
+    sheet.columns = [
+      { header: "Kode Dojo", key: "dojo_code", width: 32 },
+      { header: "Nama Dojo", key: "name", width: 36 },
+      { header: "Kota", key: "city", width: 24 },
+      { header: "Kode Akses", key: "access_code", width: 32 },
+    ];
+    sheet.getRow(1).font = { bold: true };
+    sheet.addRows(rows);
+    const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    return reply
+      .header("Cache-Control", "private, no-store")
+      .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .header("Content-Disposition", 'attachment; filename="kode-akses-dojo.xlsx"')
+      .send(buffer);
+  });
+
   // ===== Master data (superadmin) =====
 
   app.post("/dojos", {
     preHandler: superadmin,
     schema: {
       body: {
-        type: "object", required: ["dojo_code", "name", "city", "coach_name", "phone"], additionalProperties: false,
+        type: "object", required: ["name", "city"], additionalProperties: false,
         properties: {
-          dojo_code: { type: "string", minLength: 1, maxLength: 30 },
-          name: { type: "string", minLength: 1, maxLength: 150 },
-          city: { type: "string", minLength: 1, maxLength: 100 },
-          coach_name: { type: "string", minLength: 1, maxLength: 150 },
-          phone: { type: "string", minLength: 1, maxLength: 30 },
+          dojo_code: { type: "string", pattern: "\\S", maxLength: 30 },
+          name: { type: "string", pattern: "\\S", maxLength: 150 },
+          city: { type: "string", pattern: "\\S", maxLength: 100 },
+          coach_name: { type: "string", maxLength: 150 },
+          phone: { type: "string", maxLength: 30 },
         },
       },
     },
   }, async (req, reply) => {
-    const b = req.body as any;
+    const b = req.body as { dojo_code?: string; name: string; city: string; coach_name?: string; phone?: string };
+    const id = randomUUID();
+    const dojoCode = b.dojo_code?.trim() ?? `D-${id.replace(/-/g, "").slice(0, 28).toUpperCase()}`;
     const { rows } = await deps.pool.query(
       `INSERT INTO dojos (id, dojo_code, name, city, coach_name, phone) VALUES ($1,$2,$3,$4,$5,$6)
        RETURNING id, dojo_code, name, city, coach_name, phone, email, is_active`,
-      [randomUUID(), b.dojo_code, b.name, b.city, b.coach_name, b.phone],
+      [id, dojoCode, b.name.trim(), b.city.trim(), b.coach_name?.trim() ?? "", b.phone?.trim() ?? ""],
     );
     return reply.code(201).send(rows[0]);
   });

@@ -101,6 +101,14 @@ function PanitiaDashboard() {
         </div>
         <div className="flex flex-wrap gap-3">
           {role >= 2 && (
+            <a
+              href={`${API_BASE}/admin/events/${event.id}/access-codes.xlsx`}
+              className="inline-flex items-center justify-center gap-2 rounded-md border px-5 py-3 font-display text-sm font-semibold uppercase tracking-wider transition-colors hover:bg-muted"
+            >
+              <Download size={16} /> {tr('Unduh Kode Akses', 'Download Access Codes')}
+            </a>
+          )}
+          {role >= 2 && (
             <Btn variant="outline" onClick={() => setAdding(true)}><Plus size={16} /> {tr('Tambah dojo', 'Add dojo')}</Btn>
           )}
           <a
@@ -241,7 +249,7 @@ function PanitiaDashboard() {
 function AddDojoForm({ eventId, onDone, onClose }: { eventId: string; onDone: () => void; onClose: () => void }) {
   const { lang } = useLanguage()
   const tr = (id: string, en: string) => (lang === 'id' ? id : en)
-  const [form, setForm] = useState({ dojo_code: '', name: '', city: '', coach_name: '', phone: '' })
+  const [form, setForm] = useState({ name: '', city: '', coach_name: '', phone: '' })
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   // Dojo yang sudah dibuat disimpan agar retry hanya mengulang langkah pendaftaran ke event, bukan membuat dojo ganda.
@@ -249,7 +257,6 @@ function AddDojoForm({ eventId, onDone, onClose }: { eventId: string; onDone: ()
   const [accessCode, setAccessCode] = useState<string | null>(null)
 
   const fields: { key: keyof typeof form; id: string; en: string; max: number }[] = [
-    { key: 'dojo_code', id: 'Kode dojo', en: 'Dojo code', max: 30 },
     { key: 'name', id: 'Nama dojo', en: 'Dojo name', max: 150 },
     { key: 'city', id: 'Kota', en: 'City', max: 100 },
     { key: 'coach_name', id: 'Nama pelatih', en: 'Coach name', max: 150 },
@@ -293,10 +300,10 @@ function AddDojoForm({ eventId, onDone, onClose }: { eventId: string; onDone: ()
   return (
     <form onSubmit={submit} className="space-y-5">
       {fields.map((f) => (
-        <Field key={f.key} label={lang === 'id' ? f.id : f.en} htmlFor={`add-${f.key}`} required>
+        <Field key={f.key} label={lang === 'id' ? f.id : f.en} htmlFor={`add-${f.key}`} required={f.key === 'name' || f.key === 'city'}>
           <input
             id={`add-${f.key}`}
-            required
+            required={f.key === 'name' || f.key === 'city'}
             maxLength={f.max}
             disabled={!!createdDojoId}
             value={form[f.key]}
